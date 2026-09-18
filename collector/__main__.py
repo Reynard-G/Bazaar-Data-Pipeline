@@ -12,7 +12,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from collector.core import OK_OUTCOMES, collect_once
+from collector.core import OK_OUTCOMES, collect_once, utc_now
+from collector.fanout import DEFAULT_OFFSETS, TaskFanout, parse_offsets
 from collector.fetch import Fetcher, HttpFetcher
 from collector.sinks import GcsSink, LocalSink, Sink
 from collector.sources import SOURCES
@@ -26,11 +27,13 @@ class CollectorHTTPServer(ThreadingHTTPServer):
         fetcher: Fetcher,
         sink: Sink,
         default_source: str = "bazaar",
+        fanout: TaskFanout | None = None,
     ) -> None:
         super().__init__(server_address, RequestHandlerClass)
         self.fetcher = fetcher
         self.sink = sink
         self.default_source = default_source
+        self.fanout = fanout
 
 
 class CollectorHandler(BaseHTTPRequestHandler):
@@ -51,13 +54,22 @@ class CollectorHandler(BaseHTTPRequestHandler):
         if parsed.path in ("/", "/collect"):
             self._handle_collect(parsed)
             return
+        if parsed.path == "/enqueue":
+            self._handle_enqueue(parsed)
+            return
         self._send_json(404, {"error": "not found"})
 
-    def _handle_collect(self, parsed) -> None:
+    def _resolve_source(self, parsed) -> str | None:
         params = parse_qs(parsed.query)
         source_name = params.get("source", [self.server.default_source])[0]
         if source_name not in SOURCES:
             self._send_json(400, {"error": f"unknown source {source_name!r}; choose from {sorted(SOURCES)}"})
+            return None
+        return source_name
+
+    def _handle_collect(self, parsed) -> None:
+        source_name = self._resolve_source(parsed)
+        if source_name is None:
             return
 
         record = collect_once(SOURCES[source_name], self.server.fetcher, self.server.sink)
@@ -73,6 +85,21 @@ class CollectorHandler(BaseHTTPRequestHandler):
                 "error": record.error,
             },
         )
+
+    def _handle_enqueue(self, parsed) -> None:
+        source_name = self._resolve_source(parsed)
+        if source_name is None:
+            return
+        if self.server.fanout is None:
+            self._send_json(503, {"error": "fan-out is not configured; set TASKS_QUEUE"})
+            return
+
+        try:
+            enqueued = self.server.fanout.schedule(source_name, utc_now())
+        except Exception as exc:  # the scheduler sees a failed tick instead of a silent gap
+            self._send_json(500, {"source": source_name, "error": repr(exc)})
+            return
+        self._send_json(200, {"source": source_name, "enqueued": enqueued})
 
     def _send_json(self, status: int, data: dict) -> None:
         body = json.dumps(data).encode("utf-8")
@@ -94,6 +121,29 @@ def make_sink(sink_type: str, bucket: str | None, local_root: str) -> Sink:
     elif sink_type == "local":
         return LocalSink(local_root)
     raise ValueError(f"unknown sink {sink_type!r}; choose 'local' or 'gcs'")
+
+
+def make_fanout() -> TaskFanout | None:
+    """Build the Cloud Tasks fan-out from the environment, or None when it is not configured."""
+    queue = os.environ.get("TASKS_QUEUE")
+    if not queue:
+        return None
+    missing = [
+        name
+        for name in ("TASKS_PROJECT", "TASKS_LOCATION", "TASKS_OIDC_SA", "COLLECT_URL")
+        if not os.environ.get(name)
+    ]
+    if missing:
+        raise ValueError(f"TASKS_QUEUE is set but {', '.join(missing)} {'are' if len(missing) > 1 else 'is'} not")
+    raw_offsets = os.environ.get("FANOUT_OFFSETS")
+    return TaskFanout(
+        project=os.environ["TASKS_PROJECT"],
+        location=os.environ["TASKS_LOCATION"],
+        queue=queue,
+        collect_url=os.environ["COLLECT_URL"],
+        oidc_email=os.environ["TASKS_OIDC_SA"],
+        offsets_seconds=parse_offsets(raw_offsets) if raw_offsets else DEFAULT_OFFSETS,
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -124,11 +174,16 @@ def main(argv: list[str] | None = None) -> int:
     fetcher = HttpFetcher(user_agent)
 
     if args.server:
+        try:
+            fanout = make_fanout()
+        except ValueError as err:
+            parser.error(str(err))
         server = CollectorHTTPServer(
-            (args.host, args.port), CollectorHandler, fetcher, sink, default_source=args.source
+            (args.host, args.port), CollectorHandler, fetcher, sink, args.source, fanout
         )
         sys.stderr.write(
-            f"Starting collector HTTP server on {args.host}:{args.port} (source: {args.source}, sink: {args.sink})...\n"
+            f"Starting collector HTTP server on {args.host}:{args.port} "
+            f"(source: {args.source}, sink: {args.sink}, fan-out: {'on' if fanout else 'off'})...\n"
         )
         try:
             server.serve_forever()
