@@ -42,9 +42,9 @@ class LocalSink:
 class GcsSink:
     """Google Cloud Storage sink.
 
-    The runtime identity only needs roles/storage.objectCreator and roles/storage.objectViewer
-    on the bucket. Neither role can overwrite or delete, so raw data is append-only by
-    permission, not just by convention.
+    The runtime identity only needs roles/storage.objectCreator on the bucket. That role
+    cannot overwrite or delete, so raw data is append-only by permission, not just by
+    convention.
     """
 
     def __init__(self, bucket: str, client: object | None = None) -> None:
@@ -56,14 +56,15 @@ class GcsSink:
         from google.api_core.exceptions import PreconditionFailed
 
         blob = self._bucket.blob(key)
-        if blob.exists():
-            return False
         try:
-            # if_generation_match=0 means "only if no live object has this name". It closes
-            # the gap between exists() and the upload, and it makes the client library's
-            # automatic upload retries safe: a retry can never overwrite. One quirk: if a
-            # successful write's response is lost, the retry gets a 412 and this run reports
-            # "duplicate" even though it stored the object. The data is still correct.
+            # if_generation_match=0 means "only if no live object has this name", which is
+            # atomic and needs no prior existence check. Probed against a scratch bucket:
+            # with objectCreator alone GCS still answers 412 here, while blob.exists() would
+            # answer 403, so the precondition is what lets this identity stay write-only.
+            # It also makes the client library's automatic upload retries safe, since a retry
+            # can never overwrite. One quirk: if a successful write's response is lost, the
+            # retry gets a 412 and this run reports "duplicate" even though it stored the
+            # object. The data is still correct.
             blob.upload_from_string(data, content_type=content_type, if_generation_match=0)
         except PreconditionFailed:
             return False

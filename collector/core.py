@@ -101,6 +101,7 @@ def collect_once(
     source: Source,
     fetcher: Fetcher,
     sink: Sink,
+    log_sink: Sink | None = None,
     now: Callable[[], datetime] = utc_now,
     emit: Callable[[FetchRecord], None] = emit_json,
 ) -> FetchRecord:
@@ -111,7 +112,7 @@ def collect_once(
     except FetchError as exc:
         fetched_at = now()
         record = FetchRecord(source.name, run_id, fetched_at.isoformat(), "network_error", error=str(exc))
-        return _finish(record, fetched_at, sink, emit)
+        return _finish(record, fetched_at, log_sink, emit)
 
     fetched_at = now()
     base = dict(
@@ -127,7 +128,7 @@ def collect_once(
 
     if result.status != 200:
         record = FetchRecord(**base, outcome="http_error", error=_snippet(result.body))
-        return _finish(record, fetched_at, sink, emit)
+        return _finish(record, fetched_at, log_sink, emit)
 
     # Store the exact bytes Hypixel sent, never re-serialized JSON. mtime=0 makes
     # compression deterministic: identical payloads become identical stored bytes.
@@ -144,7 +145,7 @@ def collect_once(
         except Exception as sink_exc:  # run boundary: record the failure instead of crashing
             outcome, error = "sink_error", f"{error}; quarantine write failed: {sink_exc!r}"
         record = FetchRecord(**base, outcome=outcome, object_key=key, error=error)
-        return _finish(record, fetched_at, sink, emit)
+        return _finish(record, fetched_at, log_sink, emit)
 
     key = bronze_key(source.name, last_updated)
     snapshot = dict(
@@ -157,27 +158,34 @@ def collect_once(
         created = sink.write_if_absent(key, compressed, "application/gzip")
     except Exception as exc:  # run boundary: record the failure instead of crashing
         record = FetchRecord(**base, **snapshot, outcome="sink_error", error=repr(exc))
-        return _finish(record, fetched_at, sink, emit)
+        return _finish(record, fetched_at, log_sink, emit)
 
     record = FetchRecord(**base, **snapshot, outcome="stored" if created else "duplicate")
-    return _finish(record, fetched_at, sink, emit)
+    return _finish(record, fetched_at, log_sink, emit)
 
 
 def _finish(
     record: FetchRecord,
     fetched_at: datetime,
-    sink: Sink,
+    log_sink: Sink | None,
     emit: Callable[[FetchRecord], None],
 ) -> FetchRecord:
-    try:
-        sink.write_if_absent(
-            fetch_log_key(record.source, fetched_at, record.run_id),
-            json.dumps(asdict(record), separators=(",", ":")).encode(),
-            "application/json",
-        )
-    except Exception as exc:  # the stdout line below still captures the run
-        note = f"fetch log write failed: {exc!r}"
-        record = replace(record, outcome="sink_error", error=f"{record.error}; {note}" if record.error else note)
+    """Close out the run with exactly one fetch-log record.
+
+    The record always goes to stdout. It is additionally written as an object only when a
+    log_sink is supplied, which local runs do; in the cloud the stdout line is routed to
+    BigQuery instead, so an object per run would duplicate it for two extra round trips.
+    """
+    if log_sink is not None:
+        try:
+            log_sink.write_if_absent(
+                fetch_log_key(record.source, fetched_at, record.run_id),
+                json.dumps(asdict(record), separators=(",", ":")).encode(),
+                "application/json",
+            )
+        except Exception as exc:  # the stdout line below still captures the run
+            note = f"fetch log write failed: {exc!r}"
+            record = replace(record, outcome="sink_error", error=f"{record.error}; {note}" if record.error else note)
     emit(record)
     return record
 

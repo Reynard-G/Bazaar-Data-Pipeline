@@ -28,12 +28,14 @@ class CollectorHTTPServer(ThreadingHTTPServer):
         sink: Sink,
         default_source: str = "bazaar",
         fanout: TaskFanout | None = None,
+        log_sink: Sink | None = None,
     ) -> None:
         super().__init__(server_address, RequestHandlerClass)
         self.fetcher = fetcher
         self.sink = sink
         self.default_source = default_source
         self.fanout = fanout
+        self.log_sink = log_sink
 
 
 class CollectorHandler(BaseHTTPRequestHandler):
@@ -72,7 +74,7 @@ class CollectorHandler(BaseHTTPRequestHandler):
         if source_name is None:
             return
 
-        record = collect_once(SOURCES[source_name], self.server.fetcher, self.server.sink)
+        record = collect_once(SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink)
         status_code = 200 if record.outcome in OK_OUTCOMES else 500
         self._send_json(
             status_code,
@@ -172,6 +174,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(str(err))
 
     fetcher = HttpFetcher(user_agent)
+    # Local runs keep a fetch-log file per run because there is nothing else collecting them.
+    # In the cloud the structured stdout line is routed to BigQuery, so writing an object per
+    # run would duplicate it at the cost of two extra round trips and ~130k objects a month.
+    log_sink = sink if isinstance(sink, LocalSink) else None
 
     if args.server:
         try:
@@ -179,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
         except ValueError as err:
             parser.error(str(err))
         server = CollectorHTTPServer(
-            (args.host, args.port), CollectorHandler, fetcher, sink, args.source, fanout
+            (args.host, args.port), CollectorHandler, fetcher, sink, args.source, fanout, log_sink
         )
         sys.stderr.write(
             f"Starting collector HTTP server on {args.host}:{args.port} "
@@ -191,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             server.shutdown()
         return 0
 
-    record = collect_once(SOURCES[args.source], fetcher, sink)
+    record = collect_once(SOURCES[args.source], fetcher, sink, log_sink)
     return 0 if record.outcome in OK_OUTCOMES else 1
 
 

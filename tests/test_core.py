@@ -54,11 +54,24 @@ def response(body: bytes, status: int = 200) -> FetchResult:
 
 
 def collect(root: Path, fake, at: str = FETCHED_AT, source=BAZAAR, sink=None) -> FetchRecord:
+    resolved = sink or LocalSink(root)
     return collect_once(
         source,
         FakeFetcher(fake),
-        sink or LocalSink(root),
+        resolved,
+        log_sink=resolved,
         now=lambda: datetime.fromisoformat(at),
+        emit=lambda record: None,
+    )
+
+
+def collect_without_log_sink(fake, sink) -> FetchRecord:
+    return collect_once(
+        BAZAAR,
+        FakeFetcher(fake),
+        sink,
+        log_sink=None,
+        now=lambda: datetime.fromisoformat(FETCHED_AT),
         emit=lambda record: None,
     )
 
@@ -291,3 +304,18 @@ def test_http_fetcher_exhausts_retries():
         server.shutdown()
 
 
+
+
+def test_no_fetch_log_object_is_written_when_logging_is_the_system_of_record(tmp_path):
+    record = collect_without_log_sink(response(bazaar_body()), LocalSink(tmp_path))
+
+    assert record.outcome == "stored"
+    assert len(files_under(tmp_path, "bronze")) == 1
+    assert files_under(tmp_path, "ops/fetch_log") == []
+
+
+def test_a_failed_snapshot_write_still_fails_the_run_without_a_log_sink():
+    record = collect_without_log_sink(response(bazaar_body()), BrokenSink())
+
+    assert record.outcome == "sink_error"
+    assert record.outcome not in OK_OUTCOMES
