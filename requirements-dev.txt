@@ -1,2 +1,3 @@
 -r collector/requirements.txt
 pytest>=8.0.0
+pyspark==3.5.9
