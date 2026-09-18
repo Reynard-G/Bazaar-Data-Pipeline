@@ -1,0 +1,144 @@
+"""CLI & HTTP Server entry point:
+- HTTP Server: python -m collector (activated when PORT env var is set or --server passed)
+- CLI Snapshot: python -m collector --source bazaar [--sink local|gcs]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from collector.core import OK_OUTCOMES, collect_once
+from collector.fetch import Fetcher, HttpFetcher
+from collector.sinks import GcsSink, LocalSink, Sink
+from collector.sources import SOURCES
+
+
+class CollectorHTTPServer(ThreadingHTTPServer):
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        RequestHandlerClass: type[BaseHTTPRequestHandler],
+        fetcher: Fetcher,
+        sink: Sink,
+        default_source: str = "bazaar",
+    ) -> None:
+        super().__init__(server_address, RequestHandlerClass)
+        self.fetcher = fetcher
+        self.sink = sink
+        self.default_source = default_source
+
+
+class CollectorHandler(BaseHTTPRequestHandler):
+    server: CollectorHTTPServer
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/healthz", "/health"):
+            self._send_json(200, {"status": "ok"})
+            return
+        if parsed.path == "/collect":
+            self._handle_collect(parsed)
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/collect"):
+            self._handle_collect(parsed)
+            return
+        self._send_json(404, {"error": "not found"})
+
+    def _handle_collect(self, parsed) -> None:
+        params = parse_qs(parsed.query)
+        source_name = params.get("source", [self.server.default_source])[0]
+        if source_name not in SOURCES:
+            self._send_json(400, {"error": f"unknown source {source_name!r}; choose from {sorted(SOURCES)}"})
+            return
+
+        record = collect_once(SOURCES[source_name], self.server.fetcher, self.server.sink)
+        status_code = 200 if record.outcome in OK_OUTCOMES else 500
+        self._send_json(
+            status_code,
+            {
+                "source": record.source,
+                "outcome": record.outcome,
+                "last_updated_ms": record.last_updated_ms,
+                "item_count": record.item_count,
+                "object_key": record.object_key,
+                "error": record.error,
+            },
+        )
+
+    def _send_json(self, status: int, data: dict) -> None:
+        body = json.dumps(data).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        sys.stderr.write(f"{self.address_string()} - - [{self.log_date_time_string()}] {format % args}\n")
+
+
+def make_sink(sink_type: str, bucket: str | None, local_root: str) -> Sink:
+    if sink_type == "gcs":
+        if not bucket:
+            raise ValueError("--bucket or GCS_BUCKET is required with --sink gcs")
+        return GcsSink(bucket)
+    elif sink_type == "local":
+        return LocalSink(local_root)
+    raise ValueError(f"unknown sink {sink_type!r}; choose 'local' or 'gcs'")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="collector", description="Snapshot Hypixel endpoints into the lake.")
+    parser.add_argument("--source", default=os.environ.get("SOURCE", "bazaar"))
+    parser.add_argument("--sink", default=os.environ.get("SINK", "local"))
+    parser.add_argument("--bucket", default=os.environ.get("GCS_BUCKET"))
+    parser.add_argument("--local-root", default=os.environ.get("LOCAL_ROOT", "data"))
+    parser.add_argument(
+        "--server", action="store_true", default=bool(os.environ.get("PORT")), help="Run as HTTP server"
+    )
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")), help="HTTP server port")
+    parser.add_argument("--host", default="0.0.0.0", help="HTTP server host")
+    args = parser.parse_args(argv)
+
+    user_agent = os.environ.get("USER_AGENT")
+    if not user_agent:
+        parser.error("set USER_AGENT to identify yourself, e.g. 'bazaar-pipeline/0.1 (+https://github.com/you/repo)'")
+
+    if args.source not in SOURCES:
+        parser.error(f"unknown source {args.source!r}; choose from {sorted(SOURCES)}")
+
+    try:
+        sink = make_sink(args.sink, args.bucket, args.local_root)
+    except ValueError as err:
+        parser.error(str(err))
+
+    fetcher = HttpFetcher(user_agent)
+
+    if args.server:
+        server = CollectorHTTPServer(
+            (args.host, args.port), CollectorHandler, fetcher, sink, default_source=args.source
+        )
+        sys.stderr.write(
+            f"Starting collector HTTP server on {args.host}:{args.port} (source: {args.source}, sink: {args.sink})...\n"
+        )
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            server.shutdown()
+        return 0
+
+    record = collect_once(SOURCES[args.source], fetcher, sink)
+    return 0 if record.outcome in OK_OUTCOMES else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

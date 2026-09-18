@@ -1,0 +1,186 @@
+"""One run fetches one snapshot and records exactly what happened.
+
+Every run, whatever the outcome, ends with exactly one fetch-log record. Completeness
+and freshness are then measured from data instead of guessed.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import sys
+import uuid
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime, timezone
+from typing import Callable
+
+from collector.fetch import Fetcher, FetchError
+from collector.sinks import Sink
+from collector.sources import Source
+
+# Outcomes where the collector did its job. Everything else exits non-zero, so the
+# Cloud Run execution is marked failed and shows up in monitoring.
+OK_OUTCOMES = frozenset({"stored", "duplicate", "quarantined"})
+
+_SEVERITY = {"stored": "INFO", "duplicate": "INFO", "quarantined": "WARNING"}
+
+
+@dataclass(frozen=True)
+class FetchRecord:
+    source: str
+    run_id: str
+    fetched_at: str  # ISO-8601 UTC: when the response (or the error) came back
+    outcome: str  # stored | duplicate | quarantined | http_error | network_error | sink_error
+    http_status: int | None = None
+    latency_ms: int | None = None
+    payload_bytes: int | None = None
+    sha256: str | None = None  # of the raw body: reveals identical content under a new timestamp
+    last_updated_ms: int | None = None
+    source_lag_ms: int | None = None  # fetched_at minus lastUpdated: how stale the cached copy was
+    item_count: int | None = None
+    cache_control: str | None = None  # kept so a caching-policy change is visible in the data
+    object_key: str | None = None
+    error: str | None = None
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def bronze_key(source: str, last_updated_ms: int) -> str:
+    """Partition by the source's own timestamp, never by when the fetch happened.
+
+    One snapshot must always map to one key. Partitioning by fetch time would put the same
+    snapshot in two places when polls straddle a boundary (23:59:59 and 00:00:05).
+    """
+    ts = datetime.fromtimestamp(last_updated_ms / 1000, tz=timezone.utc)
+    return f"bronze/{source}/dt={ts:%Y-%m-%d}/hr={ts:%H}/{last_updated_ms}.json.gz"
+
+
+def quarantine_key(source: str, fetched_at: datetime, run_id: str) -> str:
+    # No trustworthy lastUpdated exists for a bad payload, so fetch time is all there is.
+    return f"quarantine/{source}/dt={fetched_at:%Y-%m-%d}/{fetched_at:%Y%m%dT%H%M%SZ}_{run_id}.body.gz"
+
+
+def fetch_log_key(source: str, fetched_at: datetime, run_id: str) -> str:
+    # The log describes the act of fetching, so fetch time is the right partition here.
+    return f"ops/fetch_log/{source}/dt={fetched_at:%Y-%m-%d}/{fetched_at:%Y%m%dT%H%M%SZ}_{run_id}.json"
+
+
+def parse_envelope(body: bytes, count_field: str) -> tuple[int, int]:
+    """Check only what the collector needs. Deep validation belongs to the silver layer.
+
+    Returns (lastUpdated as epoch milliseconds, number of entries in count_field).
+    Raises ValueError for anything that shouldn't go into bronze.
+    """
+    try:
+        doc = json.loads(body)
+    except ValueError as exc:  # covers JSONDecodeError and UnicodeDecodeError
+        raise ValueError(f"body is not JSON: {exc}") from exc
+    if not isinstance(doc, dict) or doc.get("success") is not True:
+        raise ValueError("success flag is not true")
+    last_updated = doc.get("lastUpdated")
+    if type(last_updated) is not int or last_updated <= 0:  # type() check also rejects bools
+        raise ValueError(f"lastUpdated is not a positive integer: {last_updated!r}")
+    entries = doc.get(count_field)
+    if not isinstance(entries, (dict, list)) or not entries:
+        raise ValueError(f"{count_field!r} is missing or empty")
+    return last_updated, len(entries)
+
+
+def emit_json(record: FetchRecord) -> None:
+    """One structured line per run. Cloud Logging reads `severity` and `message` automatically."""
+    payload = asdict(record)
+    payload["severity"] = _SEVERITY.get(record.outcome, "ERROR")
+    payload["message"] = f"{record.source}: {record.outcome}"
+    print(json.dumps(payload, separators=(",", ":")), file=sys.stdout, flush=True)
+
+
+def collect_once(
+    source: Source,
+    fetcher: Fetcher,
+    sink: Sink,
+    now: Callable[[], datetime] = utc_now,
+    emit: Callable[[FetchRecord], None] = emit_json,
+) -> FetchRecord:
+    run_id = uuid.uuid4().hex[:12]
+
+    try:
+        result = fetcher.get(source.url)
+    except FetchError as exc:
+        fetched_at = now()
+        record = FetchRecord(source.name, run_id, fetched_at.isoformat(), "network_error", error=str(exc))
+        return _finish(record, fetched_at, sink, emit)
+
+    fetched_at = now()
+    base = dict(
+        source=source.name,
+        run_id=run_id,
+        fetched_at=fetched_at.isoformat(),
+        http_status=result.status,
+        latency_ms=result.latency_ms,
+        payload_bytes=len(result.body),
+        sha256=hashlib.sha256(result.body).hexdigest(),
+        cache_control=result.cache_control,
+    )
+
+    if result.status != 200:
+        record = FetchRecord(**base, outcome="http_error", error=_snippet(result.body))
+        return _finish(record, fetched_at, sink, emit)
+
+    # Store the exact bytes Hypixel sent, never re-serialized JSON. mtime=0 makes
+    # compression deterministic: identical payloads become identical stored bytes.
+    compressed = gzip.compress(result.body, mtime=0)
+
+    try:
+        last_updated, count = parse_envelope(result.body, source.count_field)
+    except ValueError as exc:
+        # Bad payloads are kept for inspection but never enter bronze.
+        key = quarantine_key(source.name, fetched_at, run_id)
+        outcome, error = "quarantined", str(exc)
+        try:
+            sink.write_if_absent(key, compressed, "application/gzip")
+        except Exception as sink_exc:  # run boundary: record the failure instead of crashing
+            outcome, error = "sink_error", f"{error}; quarantine write failed: {sink_exc!r}"
+        record = FetchRecord(**base, outcome=outcome, object_key=key, error=error)
+        return _finish(record, fetched_at, sink, emit)
+
+    key = bronze_key(source.name, last_updated)
+    snapshot = dict(
+        last_updated_ms=last_updated,
+        source_lag_ms=round(fetched_at.timestamp() * 1000) - last_updated,
+        item_count=count,
+        object_key=key,
+    )
+    try:
+        created = sink.write_if_absent(key, compressed, "application/gzip")
+    except Exception as exc:  # run boundary: record the failure instead of crashing
+        record = FetchRecord(**base, **snapshot, outcome="sink_error", error=repr(exc))
+        return _finish(record, fetched_at, sink, emit)
+
+    record = FetchRecord(**base, **snapshot, outcome="stored" if created else "duplicate")
+    return _finish(record, fetched_at, sink, emit)
+
+
+def _finish(
+    record: FetchRecord,
+    fetched_at: datetime,
+    sink: Sink,
+    emit: Callable[[FetchRecord], None],
+) -> FetchRecord:
+    try:
+        sink.write_if_absent(
+            fetch_log_key(record.source, fetched_at, record.run_id),
+            json.dumps(asdict(record), separators=(",", ":")).encode(),
+            "application/json",
+        )
+    except Exception as exc:  # the stdout line below still captures the run
+        note = f"fetch log write failed: {exc!r}"
+        record = replace(record, outcome="sink_error", error=f"{record.error}; {note}" if record.error else note)
+    emit(record)
+    return record
+
+
+def _snippet(body: bytes, limit: int = 200) -> str:
+    return body[:limit].decode("utf-8", errors="replace")

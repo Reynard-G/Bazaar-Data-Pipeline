@@ -1,0 +1,31 @@
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.venv/
+env/
+venv/
+ENV/
+
+# Data and logs
+data/
+*.log
+*.tmp
+*.gz
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local deployment helpers / secrets
+deploy.env.sh
+
+# Archives
+*.zip
+
+# Agent instructions and internal documentation
+AGENTS.md
+CLAUDE.md
+docs/
