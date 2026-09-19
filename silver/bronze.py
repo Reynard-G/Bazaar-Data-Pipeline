@@ -33,20 +33,24 @@ def read_bronze(spark: SparkSession, path: str) -> BronzeRead:
         .option("multiLine", "true")
         .option("columnNameOfCorruptRecord", CORRUPT_COLUMN)
         .json(path)
-        # Spark refuses to query a JSON source whose referenced columns are only the corrupt
-        # record column, so the frame is materialised before it is split.
-        .cache()
     )
 
+    # A document that fails to parse yields nulls throughout, so usability is decided on
+    # real columns rather than on Spark's flag. Filtering on the corrupt column directly is
+    # refused against a raw JSON source, and the previous workaround cached the whole
+    # document frame, which held every parsed products map on the heap and ran a real day
+    # out of memory on a 16 GiB task.
+    parsed = F.col("lastUpdated").isNotNull() & F.col("products").isNotNull()
+
     snapshots = (
-        documents.filter(F.col(CORRUPT_COLUMN).isNull())
+        documents.filter(parsed)
         .select(
             F.timestamp_millis("lastUpdated").alias("source_timestamp"),
             F.explode("products").alias("product_id", "product"),
         )
         .select("source_timestamp", "product_id", "product.buy_summary", "product.sell_summary")
     )
-    rejects = documents.filter(F.col(CORRUPT_COLUMN).isNotNull()).select(
+    rejects = documents.filter(~parsed).select(
         F.input_file_name().alias("object_key"), F.col(CORRUPT_COLUMN).alias("raw")
     )
     return BronzeRead(snapshots, rejects)

@@ -37,7 +37,12 @@ def build_silver(
 ) -> dict[str, int]:
     """Build every silver table and return the row count written to each."""
     bronze = read_bronze(spark, bronze_path)
-    snapshot_rows = bronze.snapshots.cache()
+    # Deliberately not cached. The frame carries two nested arrays of up to 30 structs per
+    # row, and a full day is ~9.5M rows; holding it ran a 16 GiB task out of heap. Caching
+    # cannot spill its way out either, because Cloud Run's filesystem is in memory. The four
+    # consumers below re-read and re-parse bronze instead, which costs minutes, not
+    # correctness.
+    snapshot_rows = bronze.snapshots
 
     depth = encode_depth(snapshot_rows)
     quotes = encode_quotes(snapshot_rows)
