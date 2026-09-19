@@ -9,6 +9,8 @@ import gzip
 import json
 from datetime import datetime, timedelta, timezone
 
+from tests.builders import bazaar_payload, entry, write_bronze
+
 from silver.bronze import read_bronze
 from silver.depth import encode_depth
 
@@ -16,34 +18,9 @@ MOMENT = datetime(2026, 9, 18, 15, 35, 41)
 LAST_UPDATED_MS = int(MOMENT.replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
-def entry(price: float, amount: int = 10, orders: int = 1) -> dict:
-    return {"amount": amount, "pricePerUnit": price, "orders": orders}
-
-
-def payload(last_updated_ms: int = LAST_UPDATED_MS, **products) -> dict:
-    return {
-        "success": True,
-        "lastUpdated": last_updated_ms,
-        "products": {
-            name: {
-                "product_id": name,
-                "buy_summary": buy,
-                "sell_summary": sell,
-                "quick_status": {"productId": name, "buyPrice": 0.0, "sellPrice": 0.0},
-            }
-            for name, (buy, sell) in products.items()
-        },
-    }
-
-
-def write_bronze(directory, doc: dict) -> None:
-    """Mirrors the collector's key format: gzipped exact bytes, named by lastUpdated."""
-    target = directory / f"{doc['lastUpdated']}.json.gz"
-    target.write_bytes(gzip.compress(json.dumps(doc).encode(), mtime=0))
-
-
 def test_a_bronze_object_becomes_one_row_per_product(spark, tmp_path):
-    write_bronze(tmp_path, payload(
+    write_bronze(tmp_path, bazaar_payload(
+        LAST_UPDATED_MS,
         DIAMOND=([entry(100.0)], [entry(90.0)]),
         EMERALD=([entry(5.0)], []),
     ))
@@ -60,7 +37,7 @@ def test_a_bronze_object_becomes_one_row_per_product(spark, tmp_path):
 def test_a_malformed_object_is_rejected_not_silently_dropped(spark, tmp_path):
     # With a declared schema Spark yields an all-null row for an unparseable document, whose
     # null products map then explodes to nothing. The bad object would vanish without trace.
-    write_bronze(tmp_path, payload(DIAMOND=([entry(100.0)], [])))
+    write_bronze(tmp_path, bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], [])))
     (tmp_path / "1789743400000.json.gz").write_bytes(gzip.compress(b"{not json at all", mtime=0))
 
     bronze = read_bronze(spark, str(tmp_path))
@@ -72,7 +49,7 @@ def test_a_malformed_object_is_rejected_not_silently_dropped(spark, tmp_path):
 def test_bronze_reads_compose_with_delta_encoding(spark, tmp_path):
     for offset, price in ((0, 100.0), (20, 100.0), (40, 101.0)):
         moment = MOMENT + timedelta(seconds=offset)
-        write_bronze(tmp_path, payload(
+        write_bronze(tmp_path, bazaar_payload(
             int(moment.replace(tzinfo=timezone.utc).timestamp() * 1000),
             DIAMOND=([entry(price)], [entry(90.0)]),
         ))

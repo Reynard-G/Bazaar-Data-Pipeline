@@ -12,17 +12,29 @@ from pyspark.sql import functions as F
 MAX_RECORDS_PER_FILE = 2_000_000
 
 
-def _write_partitioned(frame: DataFrame, path: str, partitions: list[str]) -> None:
+def write_partitioned(
+    frame: DataFrame, path: str, partitions: list[str], sort_by: list[str] | None = None
+) -> None:
     """Replace only the partitions present in this frame.
 
     Dynamic partition overwrite is what makes reprocessing safe: the static default would
     delete every partition already written, so correcting one hour would destroy the rest of
-    the day. Sorting by product_id within the partition gives Parquet dictionary encoding
-    long runs and lets row-group statistics skip blocks on product filters.
+    the day.
+
+    sort_by is explicit because it differs per table. Sorting by product_id gives Parquet
+    dictionary encoding long runs and lets row-group statistics skip blocks on product
+    filters, but the snapshot index has no product column to sort on.
+
+    Repartitioning on the partition columns collects each output partition into a single
+    writing task, so one partition becomes one file rather than one file per upstream
+    shuffle task. Without it a unioned frame carries its shuffle width into the write: the
+    exceptions table produced 361 files for 1,509 rows. maxRecordsPerFile still splits a
+    partition that is genuinely large, so this bounds small files without capping big ones.
     """
     frame.sparkSession.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")
     (
-        frame.sortWithinPartitions(*partitions, "product_id")
+        frame.repartition(*[F.col(column) for column in partitions])
+        .sortWithinPartitions(*partitions, *(sort_by or []))
         .write.mode("overwrite")
         .partitionBy(*partitions)
         .option("compression", "zstd")
@@ -36,11 +48,11 @@ def write_depth(depth: DataFrame, path: str) -> None:
     partitioned = depth.withColumn("dt", F.date_format("valid_from", "yyyy-MM-dd")).withColumn(
         "hr", F.date_format("valid_from", "HH")
     )
-    _write_partitioned(partitioned, path, ["dt", "hr"])
+    write_partitioned(partitioned, path, ["dt", "hr"], sort_by=["product_id"])
 
 
 def write_quotes(quotes: DataFrame, path: str) -> None:
     """Daily partitions. One narrow row per product per snapshot, so an hourly grain would
     split a day into slices too small to be worth their own metadata."""
     partitioned = quotes.withColumn("dt", F.date_format("source_timestamp", "yyyy-MM-dd"))
-    _write_partitioned(partitioned, path, ["dt"])
+    write_partitioned(partitioned, path, ["dt"], sort_by=["product_id"])

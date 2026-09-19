@@ -7,6 +7,8 @@ books, shards, faction tokens and essences. They must survive the join, not be d
 import gzip
 import json
 
+from tests.builders import write_items
+
 from silver.products import build_product_dimension, read_items
 
 from datetime import datetime, timezone
@@ -15,20 +17,13 @@ CATALOG_MS = 1789686143064
 BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
 
 
-def write_items(directory, items: list[dict], last_updated_ms: int = CATALOG_MS) -> None:
-    doc = {"success": True, "lastUpdated": last_updated_ms, "items": items}
-    (directory / f"{last_updated_ms}.json.gz").write_bytes(
-        gzip.compress(json.dumps(doc).encode(), mtime=0)
-    )
-
-
 def test_the_items_catalog_becomes_one_row_per_item(spark, tmp_path):
     # category is absent on 54% of the real catalog and npc_sell_price on 57%, so the
     # dimension has to carry nulls rather than assume every item is fully described.
     write_items(tmp_path, [
         {"id": "DIAMOND", "name": "Diamond", "tier": "COMMON", "category": "MINING", "npc_sell_price": 8.0},
         {"id": "ROUGH_RUBY_GEM", "name": "Rough Ruby Gem", "material": "SKULL_ITEM"},
-    ])
+    ], CATALOG_MS)
 
     rows = {r.product_id: r for r in read_items(spark, str(tmp_path)).collect()}
 
@@ -45,7 +40,7 @@ def traded(spark, *product_ids):
 
 
 def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spark, tmp_path):
-    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}])
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
     catalog = read_items(spark, str(tmp_path))
 
     built = build_product_dimension(
@@ -65,7 +60,7 @@ def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spa
 def test_unmatched_products_are_recorded_as_exceptions_with_a_reason(spark, tmp_path):
     # detected_at is supplied by the caller rather than read from the clock, so reprocessing
     # a past batch reproduces the same rows instead of stamping them with today's date.
-    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond"}])
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond"}], CATALOG_MS)
     catalog = read_items(spark, str(tmp_path))
 
     built = build_product_dimension(

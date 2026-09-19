@@ -4,7 +4,7 @@ from tests.builders import level, snapshots, t
 
 from silver.depth import encode_depth
 from silver.quotes import encode_quotes
-from silver.write import write_depth, write_quotes
+from silver.write import write_depth, write_partitioned, write_quotes
 
 
 def test_rewriting_one_hour_leaves_other_partitions_untouched(spark, tmp_path):
@@ -42,3 +42,14 @@ def test_quotes_are_partitioned_daily_not_hourly(spark, tmp_path):
     assert "hr" not in back.columns
     assert {str(r.dt) for r in back.collect()} == {"2026-09-18"}
     assert sorted(r.best_sell_price for r in back.collect()) == [100.0, 101.0]
+
+
+def test_a_partition_is_written_as_one_file_not_one_per_shuffle_task(spark, tmp_path):
+    # Unioned frames carry their shuffle partitions into the write. Before this, the
+    # exceptions table wrote 361 files for 1,509 rows, about four rows each.
+    left = spark.createDataFrame([("A", "2026-09-18")], "product_id string, dt string").distinct()
+    right = spark.createDataFrame([("B", "2026-09-18")], "product_id string, dt string").distinct()
+
+    write_partitioned(left.unionByName(right), str(tmp_path), ["dt"], sort_by=["product_id"])
+
+    assert len(list(tmp_path.glob("dt=*/*.parquet"))) == 1
