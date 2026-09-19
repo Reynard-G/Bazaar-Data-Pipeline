@@ -135,3 +135,19 @@ def test_a_partition_is_read_back_with_its_own_columns_not_an_older_ones(spark, 
 
     assert "added" in frame.columns
     assert [r.added for r in frame.collect()] == [2]
+
+
+def test_the_staged_parse_is_removed_once_the_day_is_built(spark, tmp_path):
+    """Staging is a means, not a layer.
+
+    It holds a columnar copy of a whole day of bronze, which is on the order of a gigabyte,
+    so leaving it behind would roughly double what the lake stores to save time the next
+    run does not spend.
+    """
+    bronze, items = a_day_of_bronze(tmp_path)
+    output = tmp_path / "silver"
+
+    counts = build_silver(spark, bronze, items, str(output), BATCH_AT, day=DAY)
+
+    assert counts["rejects"] == 1
+    assert not (output / "_staging" / f"dt={DAY}").exists()

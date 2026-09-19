@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from tests.builders import bazaar_payload, entry, write_bronze
 
-from silver.bronze import read_bronze
+from silver.bronze import read_bronze, read_staged, stage_bronze
 from silver.depth import encode_depth
 
 MOMENT = datetime(2026, 9, 18, 15, 35, 41)
@@ -85,3 +85,45 @@ def test_a_malformed_object_never_reaches_the_document_grain(spark, tmp_path):
     documents = read_bronze(spark, str(tmp_path)).documents.collect()
 
     assert [(r.source_timestamp, r.product_count) for r in documents] == [(MOMENT, 1)]
+
+
+def test_staging_reproduces_what_reading_bronze_directly_gives(spark, tmp_path):
+    """Staging exists for speed, so it must be indistinguishable in content.
+
+    Bronze is gzipped JSON and every consumer that touches it pays the parse again. Parsing
+    once into Parquet is only worth doing if the rows are the same rows.
+    """
+    bronze, staging = tmp_path / "bronze", tmp_path / "staging"
+    bronze.mkdir()
+    for offset in (0, 20):
+        write_bronze(bronze, bazaar_payload(
+            LAST_UPDATED_MS + offset * 1000,
+            DIAMOND=([entry(100.0)], [entry(90.0)]),
+            EMERALD=([entry(5.0)], []),
+        ))
+
+    direct = read_bronze(spark, str(bronze))
+    stage_bronze(spark, str(bronze), str(staging))
+    staged = read_staged(spark, str(staging))
+
+    assert sorted(str(r) for r in staged.snapshots.collect()) == sorted(
+        str(r) for r in direct.snapshots.collect()
+    )
+    assert sorted(str(r) for r in staged.documents.collect()) == sorted(
+        str(r) for r in direct.documents.collect()
+    )
+
+
+def test_staging_carries_a_malformed_object_through_as_one_reject(spark, tmp_path):
+    # explode_outer keeps an unparseable document as a single row rather than dropping it,
+    # which is what lets one pass over bronze produce both halves of the read.
+    bronze, staging = tmp_path / "bronze", tmp_path / "staging"
+    bronze.mkdir()
+    write_bronze(bronze, bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], [])))
+    (bronze / "1789743400000.json.gz").write_bytes(gzip.compress(b"{not json at all", mtime=0))
+
+    stage_bronze(spark, str(bronze), str(staging))
+    staged = read_staged(spark, str(staging))
+
+    assert [r.product_id for r in staged.snapshots.collect()] == ["DIAMOND"]
+    assert staged.rejects.count() == 1

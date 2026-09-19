@@ -17,7 +17,7 @@ from typing import NamedTuple
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
-from silver.bronze import read_bronze
+from silver.bronze import read_staged, stage_bronze
 from silver.checks import check_level_order, check_quotes
 from silver.depth import encode_depth
 from silver.products import build_product_dimension, read_items
@@ -38,14 +38,18 @@ def build_silver(
 ) -> dict[str, int]:
     """Build every silver table and return the row count written to each.
 
-    Bronze is gzipped JSON, which is the most expensive thing this job touches: a full day
-    costs about a minute a scan. So each table is derived from bronze exactly once, written,
-    and then read back as Parquet for everything downstream. Checks, the product dimension
-    and the row counts all run against columnar output rather than re-parsing the source.
-    An earlier version let six .count() calls and two checks pull on the uncached frames,
-    which re-ran the whole DAG thirteen times and spent 82% of the job re-reading JSON.
+    Bronze is gzipped JSON and every read of it pays the parse again, which dominated this
+    job: even after the consumers were cut from thirteen to four, 83% of the batch was
+    still re-reading the same bytes. It is parsed once into staged Parquet and everything
+    else, including the four table builds, reads that.
+
+    Each table is then written and read back as Parquet for anything downstream, so the
+    checks, the product dimension and the row counts all run against columnar output rather
+    than recomputing their lineage.
     """
-    bronze = read_bronze(spark, bronze_path)
+    staging_path = f"{output_root}/_staging/dt={day.isoformat()}"
+    stage_bronze(spark, bronze_path, staging_path)
+    bronze = read_staged(spark, staging_path)
 
     write_depth(encode_depth(bronze.snapshots), f"{output_root}/depth")
     write_quotes(encode_quotes(bronze.snapshots), f"{output_root}/quotes")
@@ -83,9 +87,7 @@ def build_silver(
     # so it is replaced whole rather than by partition.
     _write_whole(products.dimension, f"{output_root}/dim_products")
 
-    # Counted off the written partitions. Counting the frames instead would re-execute
-    # their lineage back to the JSON, which is the job over again to print a log line.
-    return {
+    counts = {
         "depth": depth.count(),
         "quotes": quotes.count(),
         "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
@@ -93,6 +95,20 @@ def build_silver(
         "exceptions": _day_of(spark, f"{output_root}/exceptions", ingested_at.date()).count(),
         "rejects": spark.read.parquet(f"{output_root}/rejects").count(),
     }
+    # Counted off the written partitions before this point: counting the frames instead
+    # would re-execute their lineage, and after staging is gone that lineage is unreadable.
+    _remove(spark, staging_path)
+    return counts
+
+
+def _remove(spark: SparkSession, path: str) -> None:
+    """Drop the staged parse now that every table is written.
+
+    Spark exposes no public filesystem API, so this goes through the Hadoop one the
+    session already holds.
+    """
+    location = spark._jvm.org.apache.hadoop.fs.Path(path)
+    location.getFileSystem(spark._jsc.hadoopConfiguration()).delete(location, True)
 
 
 def _day_of(spark: SparkSession, path: str, day: date) -> DataFrame:
