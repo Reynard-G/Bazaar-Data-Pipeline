@@ -34,21 +34,36 @@ def build_silver(
     items_path: str,
     output_root: str,
     ingested_at: datetime,
+    day: date,
 ) -> dict[str, int]:
-    """Build every silver table and return the row count written to each."""
+    """Build every silver table and return the row count written to each.
+
+    Bronze is gzipped JSON, which is the most expensive thing this job touches: a full day
+    costs about a minute a scan. So each table is derived from bronze exactly once, written,
+    and then read back as Parquet for everything downstream. Checks, the product dimension
+    and the row counts all run against columnar output rather than re-parsing the source.
+    An earlier version let six .count() calls and two checks pull on the uncached frames,
+    which re-ran the whole DAG thirteen times and spent 82% of the job re-reading JSON.
+    """
     bronze = read_bronze(spark, bronze_path)
-    # Deliberately not cached. The frame carries two nested arrays of up to 30 structs per
-    # row, and a full day is ~9.5M rows; holding it ran a 16 GiB task out of heap. Caching
-    # cannot spill its way out either, because Cloud Run's filesystem is in memory. The four
-    # consumers below re-read and re-parse bronze instead, which costs minutes, not
-    # correctness.
-    snapshot_rows = bronze.snapshots
 
-    depth = encode_depth(snapshot_rows)
-    quotes = encode_quotes(snapshot_rows)
-    snapshots = encode_snapshots(snapshot_rows, ingested_at=ingested_at)
+    write_depth(encode_depth(bronze.snapshots), f"{output_root}/depth")
+    write_quotes(encode_quotes(bronze.snapshots), f"{output_root}/quotes")
+    write_partitioned(
+        _with_date(encode_snapshots(bronze.documents, ingested_at), "source_timestamp"),
+        f"{output_root}/snapshots",
+        ["dt"],
+        sort_by=["source_timestamp"],
+    )
+    _write_whole(bronze.rejects, f"{output_root}/rejects")
 
-    traded = snapshot_rows.select("product_id").distinct()
+    depth = _day_of(spark, f"{output_root}/depth", day)
+    quotes = _day_of(spark, f"{output_root}/quotes", day)
+
+    # Every product quoted today, taken from the written table rather than from bronze:
+    # encode_quotes keeps one row per product per snapshot including the empty books, so
+    # the distinct set is the same one the exploded frame would give.
+    traded = quotes.select("product_id").distinct()
     products = build_product_dimension(traded, read_items(spark, items_path), ingested_at)
 
     # One exceptions table, three sources. Everything anomalous is recorded rather than
@@ -56,17 +71,8 @@ def build_silver(
     exceptions = (
         products.exceptions.unionByName(check_quotes(quotes, ingested_at))
         .unionByName(check_level_order(depth, ingested_at))
-        .cache()
     )
 
-    write_depth(depth, f"{output_root}/depth")
-    write_quotes(quotes, f"{output_root}/quotes")
-    write_partitioned(
-        _with_date(snapshots, "source_timestamp"),
-        f"{output_root}/snapshots",
-        ["dt"],
-        sort_by=["source_timestamp"],
-    )
     write_partitioned(
         _with_date(exceptions, "detected_at"),
         f"{output_root}/exceptions",
@@ -76,16 +82,26 @@ def build_silver(
     # The dimension is current state rebuilt from every catalogue version, not a daily slice,
     # so it is replaced whole rather than by partition.
     _write_whole(products.dimension, f"{output_root}/dim_products")
-    _write_whole(bronze.rejects, f"{output_root}/rejects")
 
+    # Counted off the written partitions. Counting the frames instead would re-execute
+    # their lineage back to the JSON, which is the job over again to print a log line.
     return {
         "depth": depth.count(),
         "quotes": quotes.count(),
-        "snapshots": snapshots.count(),
-        "dim_products": products.dimension.count(),
-        "exceptions": exceptions.count(),
-        "rejects": bronze.rejects.count(),
+        "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
+        "dim_products": spark.read.parquet(f"{output_root}/dim_products").count(),
+        "exceptions": _day_of(spark, f"{output_root}/exceptions", ingested_at.date()).count(),
+        "rejects": spark.read.parquet(f"{output_root}/rejects").count(),
     }
+
+
+def _day_of(spark: SparkSession, path: str, day: date) -> DataFrame:
+    """One day's partitions of a written table.
+
+    The filter is what keeps a count meaning "this run" rather than "every day ever built",
+    and keeps its cost flat as the table grows.
+    """
+    return spark.read.parquet(path).filter(F.col("dt") == day.isoformat())
 
 
 def _with_date(frame: DataFrame, column: str) -> DataFrame:
@@ -101,6 +117,7 @@ class RunPlan(NamedTuple):
     items_path: str
     output_root: str
     ingested_at: datetime
+    day: date
 
 
 def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPlan:
@@ -128,6 +145,7 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
         items_path=f"{lake}/bronze/items",
         output_root=f"{lake}/silver",
         ingested_at=day,
+        day=day.date(),
     )
 
 
@@ -151,7 +169,12 @@ def main(argv: list[str] | None = None) -> int:
     started = time.monotonic()
     try:
         counts = build_silver(
-            spark, plan.bronze_path, plan.items_path, plan.output_root, plan.ingested_at
+            spark,
+            plan.bronze_path,
+            plan.items_path,
+            plan.output_root,
+            plan.ingested_at,
+            plan.day,
         )
     finally:
         spark.stop()

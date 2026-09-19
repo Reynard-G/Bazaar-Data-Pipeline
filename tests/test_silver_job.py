@@ -11,6 +11,7 @@ BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
 CATALOG_MS = BASE_MS - 86_400_000
 BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
+DAY = date(2026, 9, 18)
 
 
 def a_day_of_bronze(root):
@@ -47,10 +48,10 @@ def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
     bronze, items = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    first_counts = build_silver(spark, bronze, items, output, ingested_at=BATCH_AT)
+    first_counts = build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
     first_contents = contents(spark, output)
 
-    second_counts = build_silver(spark, bronze, items, output, ingested_at=BATCH_AT)
+    second_counts = build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
     second_contents = contents(spark, output)
 
     assert first_counts == second_counts
@@ -79,3 +80,37 @@ def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0)
+
+
+def a_second_day_of_bronze(root):
+    """The day after a_day_of_bronze, written to its own bronze directory."""
+    bronze, items = root / "bronze_next", root / "items"
+    bronze.mkdir(parents=True)
+    next_day_ms = BASE_MS + 86_400_000
+    for offset in (0, 20):
+        write_bronze(bronze, bazaar_payload(
+            next_day_ms + offset * 1000,
+            DIAMOND=([entry(100.0)], [entry(90.0)]),
+            SHARD_KUUDRA=([], []),
+        ))
+    return str(bronze), str(items)
+
+
+def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_path):
+    """Row counts are read back from the written partitions, so they must be filtered.
+
+    Reading a partitioned table whole would report the running total of every day ever
+    built, and would re-read the entire table to do it. The number belongs to this run.
+    """
+    output = str(tmp_path / "silver")
+    first_bronze, items = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, output, BATCH_AT, day=date(2026, 9, 18))
+
+    second_bronze, _ = a_second_day_of_bronze(tmp_path)
+    counts = build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+
+    second_day = spark.read.parquet(f"{output}/quotes").filter("dt = '2026-09-19'")
+    assert counts["quotes"] == second_day.count()
+    assert counts["snapshots"] == 2
+    # Both days are still on disk; only the reported numbers are scoped to this run.
+    assert spark.read.parquet(f"{output}/quotes").count() > counts["quotes"]

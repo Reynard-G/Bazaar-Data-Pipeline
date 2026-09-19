@@ -14,8 +14,8 @@ from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 
-def encode_snapshots(product_rows: DataFrame, ingested_at: datetime) -> DataFrame:
-    """Collapse one row per (snapshot, product) into one row per snapshot.
+def encode_snapshots(documents: DataFrame, ingested_at: datetime) -> DataFrame:
+    """Index one row per snapshot, from the document grain read_bronze already counted.
 
     gap_before_seconds turns gap detection into a query over this table rather than another
     table of its own, because a gap belongs to the snapshot sequence and not to any product.
@@ -28,9 +28,7 @@ def encode_snapshots(product_rows: DataFrame, ingested_at: datetime) -> DataFram
     gap_before = (F.unix_millis("source_timestamp") - F.unix_millis(previous)) / 1000.0
 
     return (
-        product_rows.groupBy("source_timestamp")
-        .agg(F.count("*").alias("product_count"))
-        .select(
+        documents.select(
             F.unix_millis("source_timestamp").alias("snapshot_id"),
             "source_timestamp",
             "product_count",

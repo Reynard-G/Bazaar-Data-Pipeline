@@ -67,3 +67,11 @@ def write_items(directory, items: list[dict], last_updated_ms: int) -> None:
     (directory / f"{last_updated_ms}.json.gz").write_bytes(
         gzip.compress(json.dumps(doc).encode(), mtime=0)
     )
+
+
+DOCUMENT_SCHEMA = "source_timestamp timestamp, product_count int"
+
+
+def documents(spark, rows):
+    """rows: (source_timestamp, product_count), the grain read_bronze yields per snapshot."""
+    return spark.createDataFrame(rows, DOCUMENT_SCHEMA)

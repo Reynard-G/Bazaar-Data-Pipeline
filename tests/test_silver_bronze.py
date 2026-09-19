@@ -61,3 +61,27 @@ def test_bronze_reads_compose_with_delta_encoding(spark, tmp_path):
         (MOMENT, 100.0),
         (MOMENT + timedelta(seconds=40), 101.0),
     ]
+
+
+def test_products_are_counted_without_exploding_the_document(spark, tmp_path):
+    # The snapshot index needs one row per snapshot carrying how many products it held.
+    # Counting keys on the map costs one row per document; exploding first and grouping back
+    # down shuffles one row per product to reach the same number.
+    write_bronze(tmp_path, bazaar_payload(
+        LAST_UPDATED_MS,
+        DIAMOND=([entry(100.0)], [entry(90.0)]),
+        EMERALD=([entry(5.0)], []),
+    ))
+
+    documents = read_bronze(spark, str(tmp_path)).documents.collect()
+
+    assert [(r.source_timestamp, r.product_count) for r in documents] == [(MOMENT, 2)]
+
+
+def test_a_malformed_object_never_reaches_the_document_grain(spark, tmp_path):
+    write_bronze(tmp_path, bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], [])))
+    (tmp_path / "1789743400000.json.gz").write_bytes(gzip.compress(b"{not json at all", mtime=0))
+
+    documents = read_bronze(spark, str(tmp_path)).documents.collect()
+
+    assert [(r.source_timestamp, r.product_count) for r in documents] == [(MOMENT, 1)]

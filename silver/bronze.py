@@ -20,14 +20,16 @@ BRONZE_SCHEMA = (
 
 
 class BronzeRead(NamedTuple):
-    """Both halves of a read. Nothing is dropped: what fails to parse lands in rejects."""
+    """The three grains of a read. Nothing is dropped: what fails to parse lands in rejects."""
 
     snapshots: DataFrame
+    documents: DataFrame
     rejects: DataFrame
 
 
 def read_bronze(spark: SparkSession, path: str) -> BronzeRead:
-    """One snapshots row per (snapshot, product); one rejects row per unparseable object."""
+    """One snapshots row per (snapshot, product), one documents row per snapshot, one
+    rejects row per unparseable object."""
     documents = (
         spark.read.schema(BRONZE_SCHEMA)
         .option("multiLine", "true")
@@ -50,7 +52,14 @@ def read_bronze(spark: SparkSession, path: str) -> BronzeRead:
         )
         .select("source_timestamp", "product_id", "product.buy_summary", "product.sell_summary")
     )
+    # Counting map keys keeps the snapshot index at document grain. Deriving it from the
+    # exploded frame instead would shuffle one row per product to produce one row per
+    # snapshot.
+    document_rows = documents.filter(parsed).select(
+        F.timestamp_millis("lastUpdated").alias("source_timestamp"),
+        F.size("products").alias("product_count"),
+    )
     rejects = documents.filter(~parsed).select(
         F.input_file_name().alias("object_key"), F.col(CORRUPT_COLUMN).alias("raw")
     )
-    return BronzeRead(snapshots, rejects)
+    return BronzeRead(snapshots, document_rows, rejects)
