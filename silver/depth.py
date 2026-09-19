@@ -42,18 +42,16 @@ def encode_depth(snapshots: DataFrame) -> DataFrame:
         "is_anchor", F.col("previous_hour").isNull() | (F.col("previous_hour") != F.col("hour"))
     )
     changed = anchored.filter(F.col("is_anchor") | (F.col("book") != F.col("previous_book")))
-    # An interval ends where the next surviving row begins, so this leads over the changes
-    # that remain, not over every snapshot. When a gap straddles an hour boundary the next
-    # change lands in the following partition, so the interval is clamped to its own hour
-    # end. least() would swallow the null and return the hour end for the final row, hence
-    # the explicit branch: no next observation means the interval is still open.
-    next_observation = F.lead("source_timestamp").over(history)
+    # An interval ends at the next surviving row, or at the end of its own hour, whichever
+    # comes first. Clamping serves two purposes: a gap straddling an hour boundary would
+    # otherwise carry the interval into the next partition, and an hour's last interval
+    # would otherwise stay open, so its value would depend on whether the following hour
+    # happened to be in the same batch and the partition would not rebuild identically.
+    # least() skips nulls, so the last row of a batch closes at its hour end rather than
+    # staying open, which is what makes valid_to non-nullable.
     hour_end = F.col("hour") + F.expr("INTERVAL 1 HOUR")
-    closed = changed.withColumn("next_observation", next_observation).withColumn(
-        "valid_to",
-        F.when(F.col("next_observation").isNull(), F.lit(None).cast("timestamp")).otherwise(
-            F.least(F.col("next_observation"), hour_end)
-        ),
+    closed = changed.withColumn(
+        "valid_to", F.least(F.lead("source_timestamp").over(history), hour_end)
     )
 
     return closed.select(
@@ -84,6 +82,4 @@ def book_at(depth: DataFrame, when: datetime) -> DataFrame:
     in the partition covering `when` and this never scans backwards.
     """
     moment = F.lit(when).cast("timestamp")
-    return depth.filter(
-        (F.col("valid_from") <= moment) & (F.col("valid_to").isNull() | (F.col("valid_to") > moment))
-    )
+    return depth.filter((F.col("valid_from") <= moment) & (F.col("valid_to") > moment))

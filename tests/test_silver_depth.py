@@ -11,6 +11,7 @@ from silver.depth import book_at, encode_depth
 # Naive datetimes throughout: conftest pins both the JVM and Python to UTC, so these are
 # UTC wall times and survive a Spark round trip unchanged.
 HOUR = datetime(2026, 9, 18, 10, 0, 0)
+HOUR_END = datetime(2026, 9, 18, 11, 0, 0)
 
 
 def at(second: int) -> datetime:
@@ -62,7 +63,7 @@ def test_an_interval_is_closed_when_the_book_changes(spark):
         key=lambda r: r.valid_from,
     )
 
-    assert [(r.valid_from, r.valid_to) for r in sell_rows] == [(at(0), at(40)), (at(40), None)]
+    assert [(r.valid_from, r.valid_to) for r in sell_rows] == [(at(0), at(40)), (at(40), HOUR_END)]
 
 
 def test_every_book_is_re_emitted_at_the_start_of_each_hour(spark):
@@ -151,5 +152,29 @@ def test_no_interval_crosses_an_hour_boundary_when_snapshots_are_missing(spark):
 
     assert [(r.valid_from, r.valid_to) for r in sell_rows] == [
         (t(10, 59, 41), t(11, 0, 0)),
-        (t(11, 0, 21), None),
+        (t(11, 0, 21), t(12, 0, 0)),
     ]
+
+
+def test_rebuilding_one_hour_alone_matches_rebuilding_it_alongside_the_next(spark):
+    """The Phase 3 exit criterion: a partition must rebuild identically in isolation.
+
+    If the last interval of an hour is left open, its valid_to depends on whether the next
+    hour happened to be in the same batch, and the same partition yields different output
+    on reprocessing.
+    """
+    across_two_hours = [
+        (t(10, 59, 21), "DIAMOND", [level(100.0)], []),
+        (t(10, 59, 41), "DIAMOND", [level(101.0)], []),
+        (t(11, 0, 21), "DIAMOND", [level(101.0)], []),
+    ]
+    hour_ten_only = [row for row in across_two_hours if row[0].hour == 10]
+
+    def hour_ten_rows(data):
+        return sorted(
+            (r.valid_from, r.valid_to, r.price_per_unit)
+            for r in encode_depth(snapshots(spark, data)).collect()
+            if r.side == "SELL" and r.valid_from.hour == 10
+        )
+
+    assert hour_ten_rows(hour_ten_only) == hour_ten_rows(across_two_hours)
