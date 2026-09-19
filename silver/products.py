@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import NamedTuple
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 # Only id, name and material appear on every item. tier covers 85%, category 46% and
@@ -55,8 +55,37 @@ def build_product_dimension(
     detected_at is the batch's logical timestamp rather than the wall clock, so reprocessing
     a past batch reproduces the same exception rows instead of restamping them with today.
     """
-    joined = traded_products.join(catalog.drop("source_timestamp"), on="product_id", how="left")
-    dimension = joined.withColumn("is_bazaar_native", F.col("item_name").isNull())
+    history = Window.partitionBy("product_id").orderBy("source_timestamp")
+    attributes = F.struct("item_name", "category", "tier", "npc_sell_price")
+
+    # Type 2 versioning: the catalogue is fetched daily but changes rarely, so a row is
+    # opened when an attribute changes rather than once per snapshot. Same shape as the
+    # depth delta encoding, over catalogue versions instead of order books.
+    versioned = (
+        catalog.withColumn("previous_attributes", F.lag(attributes).over(history))
+        .filter(F.col("previous_attributes").isNull() | (attributes != F.col("previous_attributes")))
+        .withColumn("valid_to", F.lead("source_timestamp").over(history))
+        .select(
+            "product_id",
+            "item_name",
+            "category",
+            "tier",
+            "npc_sell_price",
+            F.col("source_timestamp").alias("valid_from"),
+            "valid_to",
+            F.lit(True).alias("in_catalog"),
+        )
+    )
+
+    joined = traded_products.join(versioned, on="product_id", how="left")
+    dimension = (
+        joined.withColumn("is_bazaar_native", F.col("in_catalog").isNull())
+        # A product with no catalogue entry has no observed version, so this batch's logical
+        # timestamp is the earliest moment we can honestly say we saw it traded and unlisted.
+        .withColumn("valid_from", F.coalesce("valid_from", F.lit(detected_at).cast("timestamp")))
+        .withColumn("is_current", F.col("valid_to").isNull())
+        .drop("in_catalog")
+    )
 
     exceptions = dimension.filter("is_bazaar_native").select(
         "product_id",

@@ -9,15 +9,17 @@ import json
 
 from silver.products import build_product_dimension, read_items
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 CATALOG_MS = 1789686143064
 BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
 
 
-def write_items(directory, items: list[dict]) -> None:
-    doc = {"success": True, "lastUpdated": CATALOG_MS, "items": items}
-    (directory / f"{CATALOG_MS}.json.gz").write_bytes(gzip.compress(json.dumps(doc).encode(), mtime=0))
+def write_items(directory, items: list[dict], last_updated_ms: int = CATALOG_MS) -> None:
+    doc = {"success": True, "lastUpdated": last_updated_ms, "items": items}
+    (directory / f"{last_updated_ms}.json.gz").write_bytes(
+        gzip.compress(json.dumps(doc).encode(), mtime=0)
+    )
 
 
 def test_the_items_catalog_becomes_one_row_per_item(spark, tmp_path):
@@ -75,3 +77,27 @@ def test_unmatched_products_are_recorded_as_exceptions_with_a_reason(spark, tmp_
     assert rows[0].product_id == "SHARD_KUUDRA"
     assert rows[0].exception_type == "UNMATCHED_IN_ITEMS"
     assert rows[0].detected_at == BATCH_AT
+
+
+def version_at(ms: int) -> datetime:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).replace(tzinfo=None)
+
+
+def test_the_dimension_versions_attributes_only_when_they_change(spark, tmp_path):
+    """SCD Type 2: a new row per attribute change, not per catalogue snapshot.
+
+    The catalogue is fetched daily but changes rarely, so versioning on every snapshot
+    would grow the dimension without recording anything.
+    """
+    first, second, third = CATALOG_MS, CATALOG_MS + 86_400_000, CATALOG_MS + 172_800_000
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], first)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], second)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}], third)
+
+    built = build_product_dimension(traded(spark, "DIAMOND"), read_items(spark, str(tmp_path)), BATCH_AT)
+    rows = sorted(built.dimension.collect(), key=lambda r: r.valid_from)
+
+    assert [(r.tier, r.valid_from, r.valid_to, r.is_current) for r in rows] == [
+        ("COMMON", version_at(first), version_at(third), False),
+        ("UNCOMMON", version_at(third), None, True),
+    ]
