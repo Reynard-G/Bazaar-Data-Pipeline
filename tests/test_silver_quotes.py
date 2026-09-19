@@ -1,0 +1,61 @@
+"""Top-of-book quotes (one row per snapshot per product).
+
+The summary names are inverted relative to intuition: buy_summary holds sell offers, the
+side you instantly buy from, and sell_summary holds buy orders. Every assertion here is
+written against that mapping rather than the field name.
+"""
+
+from tests.builders import at, level, snapshots
+
+from silver.quotes import encode_quotes
+
+
+def test_top_of_book_is_null_not_zero_when_a_side_is_empty(spark):
+    # Thin products come back with an empty side. A zero would read as a free item and
+    # produce an infinite margin downstream.
+    frame = snapshots(spark, [(at(0), "DIAMOND", [level(100.0, 5, 2)], [])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.best_sell_price == 100.0
+    assert row.best_sell_amount == 5
+    assert row.best_sell_orders == 2
+    assert row.best_buy_price is None
+    assert row.best_buy_amount is None
+    assert row.best_buy_orders is None
+
+
+def test_a_crossed_book_is_flagged_rather_than_reported_as_a_margin(spark):
+    # A best sell offer below the best buy order means the book is momentarily crossed,
+    # usually mid-match or server lag. It is exactly where a naive flip finder reports an
+    # enormous margin that was never executable.
+    frame = snapshots(spark, [
+        (at(0), "CROSSED", [level(90.0)], [level(100.0)]),
+        (at(0), "NORMAL", [level(110.0)], [level(100.0)]),
+    ])
+
+    rows = {r.product_id: r for r in encode_quotes(frame).collect()}
+
+    assert rows["CROSSED"].is_crossed is True
+    assert rows["NORMAL"].is_crossed is False
+
+
+def test_spread_is_measured_from_top_of_book(spark):
+    # quick_status buyPrice and sellPrice are volume-weighted averages of the top 2% of
+    # orders, not top of book, so the spread is derived from the summaries instead.
+    frame = snapshots(spark, [(at(0), "DIAMOND", [level(110.0)], [level(100.0)])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.spread_raw == 10.0
+    assert row.spread_pct == 0.1
+
+
+def test_an_empty_side_yields_no_spread_and_is_not_crossed(spark):
+    frame = snapshots(spark, [(at(0), "THIN", [level(100.0)], [])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.spread_raw is None
+    assert row.spread_pct is None
+    assert row.is_crossed is False
