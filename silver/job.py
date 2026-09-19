@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
-from datetime import datetime
+import time
+from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
 
 from pyspark.sql import DataFrame, SparkSession
@@ -96,7 +98,7 @@ class RunPlan(NamedTuple):
     ingested_at: datetime
 
 
-def plan_run(argv: list[str] | None = None) -> RunPlan:
+def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPlan:
     """Resolve one day's paths and its logical timestamp.
 
     ingested_at is derived from the requested date rather than read from the clock, so a
@@ -104,14 +106,20 @@ def plan_run(argv: list[str] | None = None) -> RunPlan:
     reprocess would rewrite ingested_at and the exit criterion would be unmeetable.
     """
     parser = argparse.ArgumentParser(prog="silver", description="Build silver from bronze for one day.")
-    parser.add_argument("--date", required=True, help="UTC day to build, YYYY-MM-DD")
+    parser.add_argument(
+        "--date",
+        help="UTC day to build, YYYY-MM-DD. Defaults to yesterday, the most recent complete day.",
+    )
     parser.add_argument("--lake", required=True, help="Lake root, e.g. gs://bucket")
     arguments = parser.parse_args(argv)
 
-    day = datetime.strptime(arguments.date, "%Y-%m-%d")
+    # A scheduled run fires early on day N+1 and must build day N. Defaulting to today would
+    # build a day still in progress and then never revisit it.
+    requested = arguments.date or str((today or datetime.now(timezone.utc).date()) - timedelta(days=1))
+    day = datetime.strptime(requested, "%Y-%m-%d")
     lake = arguments.lake.rstrip("/")
     return RunPlan(
-        bronze_path=f"{lake}/bronze/bazaar/dt={arguments.date}",
+        bronze_path=f"{lake}/bronze/bazaar/dt={requested}",
         items_path=f"{lake}/bronze/items",
         output_root=f"{lake}/silver",
         ingested_at=day,
@@ -120,8 +128,22 @@ def plan_run(argv: list[str] | None = None) -> RunPlan:
 
 def main(argv: list[str] | None = None) -> int:
     plan = plan_run(argv)
-    spark = SparkSession.builder.appName("bazaar-silver").getOrCreate()
-    spark.conf.set("spark.sql.session.timeZone", "UTC")
+    spark = (
+        SparkSession.builder.appName("bazaar-silver")
+        .master(os.environ.get("SPARK_MASTER", "local[*]"))
+        .config("spark.sql.session.timeZone", "UTC")
+        # Spark cannot read gs:// without the Hadoop GCS connector. On Cloud Run the
+        # metadata server supplies the job's own identity, so no key material is involved.
+        .config("spark.hadoop.fs.gs.impl", "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFileSystem")
+        .config(
+            "spark.hadoop.fs.AbstractFileSystem.gs.impl",
+            "com.google.cloud.hadoop.fs.gcs.GoogleHadoopFS",
+        )
+        .config("spark.hadoop.google.cloud.auth.service.account.enable", "true")
+        .getOrCreate()
+    )
+    spark.sparkContext.setLogLevel("WARN")
+    started = time.monotonic()
     try:
         counts = build_silver(
             spark, plan.bronze_path, plan.items_path, plan.output_root, plan.ingested_at
@@ -129,7 +151,17 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         spark.stop()
 
-    print(json.dumps({"severity": "INFO", "message": "silver build complete", **counts}))
+    print(
+        json.dumps(
+            {
+                "severity": "INFO",
+                "message": "silver build complete",
+                "date": plan.ingested_at.strftime("%Y-%m-%d"),
+                "elapsed_seconds": round(time.monotonic() - started, 1),
+                **counts,
+            }
+        )
+    )
     return 0
 
 

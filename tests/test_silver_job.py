@@ -1,7 +1,7 @@
 """The batch job: read a day of bronze, build every silver table, write them."""
 
 import gzip
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from tests.builders import bazaar_payload, entry, write_bronze, write_items
 
@@ -69,4 +69,13 @@ def test_the_cli_derives_paths_and_a_deterministic_timestamp_from_the_date():
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.items_path == "gs://bucket/bronze/items"
     assert plan.output_root == "gs://bucket/silver"
+    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0)
+
+
+def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day():
+    # A scheduled run fires early on day N+1 and must build day N. Defaulting to today
+    # would build a day still in progress and then never revisit it.
+    plan = plan_run(["--lake", "gs://bucket"], today=date(2026, 9, 20))
+
+    assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0)
