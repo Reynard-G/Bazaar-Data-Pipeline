@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 
 from tests.builders import bazaar_payload, entry, write_bronze, write_items
 
-from silver.job import TABLES, build_silver, plan_run
+from silver.job import TABLES, _day_of, build_silver, plan_run
 
 BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
@@ -114,3 +114,24 @@ def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_pat
     assert counts["snapshots"] == 2
     # Both days are still on disk; only the reported numbers are scoped to this run.
     assert spark.read.parquet(f"{output}/quotes").count() > counts["quotes"]
+
+
+def test_a_partition_is_read_back_with_its_own_columns_not_an_older_ones(spark, tmp_path):
+    """Adding a column must not be blocked by partitions written before it existed.
+
+    Reading the table root makes Spark infer one schema for every partition, so a column
+    added today resolves against a file from last week and the build fails outright. The
+    partition just written is read directly instead.
+    """
+    table = str(tmp_path / "t")
+    spark.createDataFrame([("2026-09-17", 1)], "dt string, before int").write.partitionBy(
+        "dt"
+    ).parquet(table)
+    spark.createDataFrame([("2026-09-18", 1, 2)], "dt string, before int, added int").write.mode(
+        "append"
+    ).partitionBy("dt").parquet(table)
+
+    frame = _day_of(spark, table, date(2026, 9, 18))
+
+    assert "added" in frame.columns
+    assert [r.added for r in frame.collect()] == [2]

@@ -29,12 +29,16 @@ RUN curl -fsSL -o "$(python -c 'import pyspark, os; print(os.path.join(os.path.d
     https://repo1.maven.org/maven2/com/google/cloud/bigdataoss/gcs-connector/hadoop3-2.2.21/gcs-connector-hadoop3-2.2.21-shaded.jar
 
 # Driver memory must be set before the JVM starts, so the SparkSession builder cannot do
-# it. Sized against a 16 GiB task, leaving headroom for Python workers and off-heap buffers.
-RUN printf 'spark.driver.memory 11g\nspark.driver.maxResultSize 2g\n' \
-    > "$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "conf"))')/spark-defaults.conf" \
-    || (mkdir -p "$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "conf"))')" \
-    && printf 'spark.driver.memory 11g\nspark.driver.maxResultSize 2g\n' \
-    > "$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "conf"))')/spark-defaults.conf")
+# it. It is left to SPARK_DRIVER_MEMORY, which spark-submit reads, rather than pinned in
+# spark-defaults.conf: a value baked into the image silently disagrees with whatever
+# --memory the job is deployed with, and the JVM then grows into a ceiling the container
+# cannot honour. spark-defaults.conf would take precedence over the variable, so the file
+# carries only what does not depend on the task size.
+ENV SPARK_DRIVER_MEMORY=11g
+
+RUN CONF_DIR="$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "conf"))')" \
+    && mkdir -p "$CONF_DIR" \
+    && printf 'spark.driver.maxResultSize 2g\n' > "$CONF_DIR/spark-defaults.conf"
 
 COPY . ./silver/
 

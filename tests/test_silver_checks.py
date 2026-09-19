@@ -4,6 +4,7 @@ A failing check must never stop the batch. These conditions come from a third-pa
 that can and does emit odd books, and halting would turn a data quirk into an outage.
 """
 
+import json
 from datetime import datetime
 
 from tests.builders import at, level, snapshots
@@ -24,11 +25,12 @@ def test_a_book_whose_levels_run_the_wrong_way_is_reported(spark):
         (at(0), "REVERSED", [level(101.0), level(100.0)], []),
     ])
 
-    rows = check_level_order(encode_depth(frame), detected_at=BATCH_AT).collect()
+    rows = check_level_order(encode_quotes(frame), detected_at=BATCH_AT).collect()
 
     assert [r.product_id for r in rows] == ["REVERSED"]
     assert rows[0].exception_type == "LEVEL_ORDER"
     assert rows[0].detected_at == BATCH_AT
+    assert json.loads(rows[0].details_json)["depth_level"] == 1
 
 
 def test_a_crossed_book_becomes_an_exception(spark):
@@ -76,3 +78,21 @@ def test_a_persistently_untraded_product_is_reported_once_not_once_per_snapshot(
     assert len(rows) == 1
     assert rows[0].product_id == "DEAD"
     assert rows[0].exception_type == "ZERO_VOLUME"
+
+
+def test_a_persistently_unordered_book_is_reported_once_not_once_per_snapshot(spark):
+    """An out-of-order book is a state, like zero volume, and is summarised per product.
+
+    The same defect persists across every snapshot until the source corrects it, so
+    reporting per snapshot would bury the signal exactly as it did for ZERO_VOLUME.
+    """
+    frame = snapshots(spark, [
+        (at(0), "REVERSED", [level(101.0), level(100.0)], []),
+        (at(20), "REVERSED", [level(101.0), level(100.0)], []),
+        (at(40), "REVERSED", [level(101.0), level(100.0)], []),
+    ])
+
+    rows = check_level_order(encode_quotes(frame), detected_at=BATCH_AT).collect()
+
+    assert len(rows) == 1
+    assert json.loads(rows[0].details_json)["snapshots_unordered"] == 3

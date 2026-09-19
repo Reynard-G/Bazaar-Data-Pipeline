@@ -16,6 +16,26 @@ def _head(book: str, field: str) -> Column:
     return F.element_at(F.col(book), 1).getField(field)
 
 
+def _first_unordered_level(book: str, ascending: bool) -> Column:
+    """The lowest depth at which this book stops running the right way, or null.
+
+    Sell offers ascend with depth and buy orders descend. Monotonicity is a property of the
+    array, so it is decided per row: windowing the exploded depth table learns the same
+    thing by shuffling every level of every book, which is ~43M rows a day to report on a
+    condition that has never yet occurred.
+    """
+    prices = F.transform(F.col(book), lambda level: level["pricePerUnit"])
+
+    def breaks_at(position: Column) -> Column:
+        current, previous = F.get(prices, position), F.get(prices, position - 1)
+        return current < previous if ascending else current > previous
+
+    # An empty or single-level side yields an empty sequence, and one level cannot be out
+    # of order with itself.
+    positions = F.sequence(F.lit(1), F.size(prices) - 1)
+    return F.get(F.filter(positions, breaks_at), 0)
+
+
 def encode_quotes(snapshots: DataFrame) -> DataFrame:
     best_sell = _head("buy_summary", "pricePerUnit")
     best_buy = _head("sell_summary", "pricePerUnit")
@@ -35,6 +55,8 @@ def encode_quotes(snapshots: DataFrame) -> DataFrame:
         _head("sell_summary", "amount").alias("best_buy_amount"),
         _head("sell_summary", "orders").alias("best_buy_orders"),
         crossed.alias("is_crossed"),
+        _first_unordered_level("buy_summary", ascending=True).alias("sell_levels_unordered_at"),
+        _first_unordered_level("sell_summary", ascending=False).alias("buy_levels_unordered_at"),
         spread_raw.alias("spread_raw"),
         (spread_raw / best_buy).alias("spread_pct"),
     )

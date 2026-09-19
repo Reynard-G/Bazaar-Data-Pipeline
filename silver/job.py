@@ -70,7 +70,7 @@ def build_silver(
     # dropped, and the gold layer excludes it deliberately.
     exceptions = (
         products.exceptions.unionByName(check_quotes(quotes, ingested_at))
-        .unionByName(check_level_order(depth, ingested_at))
+        .unionByName(check_level_order(quotes, ingested_at))
     )
 
     write_partitioned(
@@ -98,10 +98,13 @@ def build_silver(
 def _day_of(spark: SparkSession, path: str, day: date) -> DataFrame:
     """One day's partitions of a written table.
 
-    The filter is what keeps a count meaning "this run" rather than "every day ever built",
-    and keeps its cost flat as the table grows.
+    The partition directory is read directly rather than filtering the table root. Reading
+    the root makes Spark infer a single schema across every partition, so a column added
+    today fails to resolve against files written before it existed, and the whole build
+    stops. It is also cheaper: no listing of days this run does not touch, which keeps the
+    cost flat as the table grows.
     """
-    return spark.read.parquet(path).filter(F.col("dt") == day.isoformat())
+    return spark.read.parquet(f"{path}/dt={day.isoformat()}")
 
 
 def _with_date(frame: DataFrame, column: str) -> DataFrame:

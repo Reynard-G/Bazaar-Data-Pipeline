@@ -59,3 +59,39 @@ def test_an_empty_side_yields_no_spread_and_is_not_crossed(spark):
     assert row.spread_raw is None
     assert row.spread_pct is None
     assert row.is_crossed is False
+
+
+def test_the_depth_at_which_a_book_stops_being_ordered_is_recorded(spark):
+    # Sell offers ascend with depth and buy orders descend. Monotonicity is a property of
+    # the array, so it is tested per row here rather than by windowing the exploded depth
+    # table, which shuffles every level of every book to learn the same thing.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND",
+        [level(100.0), level(101.0), level(99.0)],
+        [level(90.0), level(91.0)],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at == 2
+    assert row.buy_levels_unordered_at == 1
+
+
+def test_an_ordered_book_records_no_break(spark):
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(100.0), level(101.0)], [level(90.0), level(89.0)],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at is None
+    assert row.buy_levels_unordered_at is None
+
+
+def test_an_empty_side_cannot_be_out_of_order(spark):
+    frame = snapshots(spark, [(at(0), "DIAMOND", [], [level(90.0)])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at is None
+    assert row.buy_levels_unordered_at is None

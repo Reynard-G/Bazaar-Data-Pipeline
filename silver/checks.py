@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pyspark.sql import Column, DataFrame, Window
+from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
 LEVEL_ORDER = "LEVEL_ORDER"
@@ -31,31 +31,50 @@ def _as_exceptions(
     ).distinct()
 
 
-def check_level_order(depth: DataFrame, detected_at: datetime) -> DataFrame:
-    """Sell offers must ascend with depth and buy orders must descend.
+# Which side of the book each quotes column describes. buy_summary holds sell offers, so
+# its ordering column is the SELL side, matching how encode_depth labels the same rows.
+UNORDERED_SIDES = (("SELL", "sell_levels_unordered_at"), ("BUY", "buy_levels_unordered_at"))
 
-    Empty sides carry a single depth_level of -1 and are skipped: one level cannot be out
-    of order with itself.
+
+def check_level_order(quotes: DataFrame, detected_at: datetime) -> DataFrame:
+    """Books whose levels stop running the right way, summarised per product and side.
+
+    encode_quotes decides this per row while the book is still an array, so this reads two
+    integer columns rather than windowing the exploded depth table. The old form shuffled
+    every level of every book, about 43M rows a day, to report a condition that has not yet
+    occurred once.
+
+    Like zero volume, an out-of-order book is a state rather than an event: the defect
+    persists across every snapshot until the source corrects it, so it is counted once per
+    product and side instead of once per snapshot.
     """
-    book = Window.partitionBy("product_id", "side", "valid_from").orderBy("depth_level")
-    previous_price = F.lag("price_per_unit").over(book)
+    unordered = None
+    for side, column in UNORDERED_SIDES:
+        rows = quotes.filter(F.col(column).isNotNull()).select(
+            "product_id",
+            "source_timestamp",
+            F.lit(side).alias("side"),
+            F.col(column).alias("depth_level"),
+        )
+        unordered = rows if unordered is None else unordered.unionByName(rows)
 
-    ascending_side = F.col("side") == "SELL"
-    out_of_order = F.when(ascending_side, F.col("price_per_unit") < previous_price).otherwise(
-        F.col("price_per_unit") > previous_price
-    )
-
-    offenders = (
-        depth.filter(F.col("depth_level") >= 0)
-        .withColumn("previous_price", previous_price)
-        .withColumn("out_of_order", out_of_order)
-        .filter("out_of_order")
-    )
-    return _as_exceptions(
-        offenders,
-        LEVEL_ORDER,
-        detected_at,
-        F.to_json(F.struct("side", "depth_level", "price_per_unit", "previous_price")),
+    return (
+        unordered.groupBy("product_id", "side", "depth_level")
+        .agg(
+            F.count("*").alias("snapshots_unordered"),
+            F.min("source_timestamp").alias("first_seen"),
+            F.max("source_timestamp").alias("last_seen"),
+        )
+        .select(
+            "product_id",
+            F.lit(detected_at).cast("timestamp").alias("detected_at"),
+            F.lit(LEVEL_ORDER).alias("exception_type"),
+            F.to_json(
+                F.struct(
+                    "side", "depth_level", "snapshots_unordered", "first_seen", "last_seen"
+                )
+            ).alias("details_json"),
+        )
     )
 
 
