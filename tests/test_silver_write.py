@@ -3,7 +3,8 @@
 from tests.builders import level, snapshots, t
 
 from silver.depth import encode_depth
-from silver.write import write_depth
+from silver.quotes import encode_quotes
+from silver.write import write_depth, write_quotes
 
 
 def test_rewriting_one_hour_leaves_other_partitions_untouched(spark, tmp_path):
@@ -26,3 +27,18 @@ def test_rewriting_one_hour_leaves_other_partitions_untouched(spark, tmp_path):
         ("10", 111.0),
         ("11", 200.0),
     ]
+
+
+def test_quotes_are_partitioned_daily_not_hourly(spark, tmp_path):
+    # Quotes are one narrow row per product per snapshot. Hourly partitions would split a
+    # day into 24 slices too small to be worth their own metadata.
+    write_quotes(encode_quotes(snapshots(spark, [
+        (t(10, 0, 0), "DIAMOND", [level(100.0)], []),
+        (t(23, 59, 40), "DIAMOND", [level(101.0)], []),
+    ])), str(tmp_path))
+
+    back = spark.read.parquet(str(tmp_path))
+
+    assert "hr" not in back.columns
+    assert {str(r.dt) for r in back.collect()} == {"2026-09-18"}
+    assert sorted(r.best_sell_price for r in back.collect()) == [100.0, 101.0]
