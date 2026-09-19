@@ -52,22 +52,21 @@ class TaskFanout:
         current_tick = int(now.timestamp()) // 60 * 60
         enqueued = []
 
-        # If the scheduler arrives on time (first 15s of the minute), align future tasks to
-        # its cadence; if it was delayed by cron fleet contention, default to phase_seconds
-        # so upcoming minutes are not contaminated by current scheduler jitter.
-        phase = now.second if now.second < 15 else self._phase_seconds
-
         for minute_offset in range(self._lookahead_minutes + 1):
             tick = current_tick + minute_offset * 60
             tick_base = datetime.fromtimestamp(tick, tz=now.tzinfo or timezone.utc)
 
+            # Upcoming minutes anchor to a fixed phase, never to this tick's arrival time.
+            # Deriving the phase from arrival would let consecutive minutes drift apart by
+            # more than the offset spacing and lose an update, which is the failure the
+            # lookahead exists to prevent.
             for offset in self._offsets:
                 task_name = f"{self._parent}/tasks/{source}-{tick}-{offset}"
 
                 if minute_offset == 0:
                     schedule_time = now + timedelta(seconds=offset)
                 else:
-                    schedule_time = tick_base + timedelta(seconds=offset + phase)
+                    schedule_time = tick_base + timedelta(seconds=offset + self._phase_seconds)
 
                 task = tasks_v2.Task(
                     name=task_name,

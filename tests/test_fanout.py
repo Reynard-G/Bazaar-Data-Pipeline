@@ -223,3 +223,20 @@ def test_lookahead_immune_to_scheduler_dispatch_jitter():
         datetime(2026, 9, 18, 10, 31, 44, tzinfo=timezone.utc),
     ]
     assert [t.schedule_time for t in future_tasks] == expected_times
+
+
+def test_lookahead_phase_is_fixed_even_when_the_scheduler_is_on_time():
+    # Deriving the phase from arrival time reintroduces the jitter the lookahead removes:
+    # arriving at :01 anchors the next minute to :01/:21/:41, then arriving at :14 anchors
+    # the one after to :14/:34/:54, leaving 33s between :41 and :14 and losing an update.
+    client = FakeTasksClient()
+    on_time = TICK.replace(second=1, microsecond=0)
+    fanout = make_fanout(client, lookahead_minutes=1, phase_seconds=4)
+    fanout.schedule("bazaar", on_time)
+
+    future_tasks = [task for task in client.created if "1789727460" in task.name]
+    assert [task.schedule_time for task in future_tasks] == [
+        datetime(2026, 9, 18, 10, 31, 4, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 24, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 44, tzinfo=timezone.utc),
+    ]
