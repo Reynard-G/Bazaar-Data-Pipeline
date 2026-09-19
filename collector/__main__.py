@@ -138,6 +138,8 @@ def make_fanout() -> TaskFanout | None:
     if missing:
         raise ValueError(f"TASKS_QUEUE is set but {', '.join(missing)} {'are' if len(missing) > 1 else 'is'} not")
     raw_offsets = os.environ.get("FANOUT_OFFSETS")
+    lookahead_env = os.environ.get("FANOUT_LOOKAHEAD_MINUTES")
+    phase_env = os.environ.get("FANOUT_PHASE_SECONDS")
     return TaskFanout(
         project=os.environ["TASKS_PROJECT"],
         location=os.environ["TASKS_LOCATION"],
@@ -145,6 +147,8 @@ def make_fanout() -> TaskFanout | None:
         collect_url=os.environ["COLLECT_URL"],
         oidc_email=os.environ["TASKS_OIDC_SA"],
         offsets_seconds=parse_offsets(raw_offsets) if raw_offsets else DEFAULT_OFFSETS,
+        lookahead_minutes=int(lookahead_env) if lookahead_env and lookahead_env.isdigit() else 1,
+        phase_seconds=int(phase_env) if phase_env and phase_env.isdigit() else 4,
     )
 
 

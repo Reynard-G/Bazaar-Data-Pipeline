@@ -46,7 +46,7 @@ class StubFanout:
         return self._result
 
 
-def make_fanout(client, offsets=DEFAULT_OFFSETS):
+def make_fanout(client, offsets=DEFAULT_OFFSETS, lookahead_minutes=0, phase_seconds=4):
     return TaskFanout(
         project="p",
         location="us-central1",
@@ -55,6 +55,8 @@ def make_fanout(client, offsets=DEFAULT_OFFSETS):
         oidc_email="scheduler@p.iam.gserviceaccount.com",
         offsets_seconds=offsets,
         client=client,
+        lookahead_minutes=lookahead_minutes,
+        phase_seconds=phase_seconds,
     )
 
 
@@ -172,3 +174,52 @@ def test_a_failed_enqueue_fails_the_tick_instead_of_reporting_success(tmp_path):
 
     assert status == 500
     assert "queue unreachable" in body["error"]
+
+
+def test_lookahead_preschedules_next_minute():
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1)
+    enqueued = fanout.schedule("bazaar", TICK)
+
+    assert enqueued == [0, 20, 40]
+    assert len(client.created) == 6
+    names = [task.name for task in client.created]
+    assert any("1789727400" in name for name in names)  # current minute tick (10:30:00)
+    assert any("1789727460" in name for name in names)  # next minute tick (10:31:00)
+
+
+def test_lookahead_deduplicates_when_next_minute_arrives():
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1)
+    fanout.schedule("bazaar", TICK)
+    assert len(client.created) == 6
+
+    # Next tick at 10:31 should see 10:31 already exists and pre-enqueue 10:32
+    client_with_existing = FakeTasksClient(already_exists={t.name for t in client.created})
+    fanout2 = make_fanout(client_with_existing, lookahead_minutes=1)
+    fanout2.schedule("bazaar", TICK.replace(minute=31))
+
+    # Newly created tasks should strictly be for 10:32 (tick 1789727520)
+    assert len(client_with_existing.created) == 3
+    for task in client_with_existing.created:
+        assert "1789727520" in task.name
+
+
+def test_lookahead_immune_to_scheduler_dispatch_jitter():
+    # If scheduler arrives late at 10:30:36 (36s jitter at top of the hour),
+    # lookahead tasks for 10:31 should be anchored to phase_seconds (e.g. :04),
+    # NOT carrying over the 36s delay.
+    client = FakeTasksClient()
+    late_tick = TICK.replace(second=36, microsecond=0)
+    fanout = make_fanout(client, lookahead_minutes=1, phase_seconds=4)
+    fanout.schedule("bazaar", late_tick)
+
+    # Future minute tasks (10:31) must have schedule_time at :04, :24, :44
+    future_tasks = [t for t in client.created if "1789727460" in t.name]
+    assert len(future_tasks) == 3
+    expected_times = [
+        datetime(2026, 9, 18, 10, 31, 4, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 24, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 44, tzinfo=timezone.utc),
+    ]
+    assert [t.schedule_time for t in future_tasks] == expected_times

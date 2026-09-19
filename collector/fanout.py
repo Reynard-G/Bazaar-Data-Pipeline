@@ -11,6 +11,8 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 DEFAULT_OFFSETS = (0, 20, 40)
+DEFAULT_LOOKAHEAD_MINUTES = 1
+DEFAULT_PHASE_SECONDS = 4
 
 
 class TaskFanout:
@@ -23,6 +25,8 @@ class TaskFanout:
         oidc_email: str,
         offsets_seconds: tuple[int, ...] = DEFAULT_OFFSETS,
         client: object | None = None,
+        lookahead_minutes: int = DEFAULT_LOOKAHEAD_MINUTES,
+        phase_seconds: int = DEFAULT_PHASE_SECONDS,
     ) -> None:
         from google.cloud import tasks_v2  # lazy import: tests and local runs don't need it
 
@@ -31,31 +35,56 @@ class TaskFanout:
         self._collect_url = collect_url
         self._oidc_email = oidc_email
         self._offsets = offsets_seconds
+        self._lookahead_minutes = lookahead_minutes
+        self._phase_seconds = phase_seconds
 
     def schedule(self, source: str, now: datetime) -> list[int]:
-        """Enqueue one collect task per offset. Returns the offsets that were newly enqueued."""
+        """Enqueue collect tasks for the current tick and lookahead ticks.
+
+        Returns the distinct offsets that were newly enqueued.
+        """
+        from datetime import timezone
         from google.api_core.exceptions import AlreadyExists
         from google.cloud import tasks_v2
 
         # Floored to the minute so a scheduler retry within the same tick reuses the same
         # task names and is deduplicated by Cloud Tasks instead of double-enqueueing.
-        tick = int(now.timestamp()) // 60 * 60
+        current_tick = int(now.timestamp()) // 60 * 60
         enqueued = []
-        for offset in self._offsets:
-            task = tasks_v2.Task(
-                name=f"{self._parent}/tasks/{source}-{tick}-{offset}",
-                schedule_time=now + timedelta(seconds=offset),
-                http_request=tasks_v2.HttpRequest(
-                    http_method=tasks_v2.HttpMethod.POST,
-                    url=f"{self._collect_url}?source={source}",
-                    oidc_token=tasks_v2.OidcToken(service_account_email=self._oidc_email),
-                ),
-            )
-            try:
-                self._client.create_task(parent=self._parent, task=task)
-            except AlreadyExists:
-                continue
-            enqueued.append(offset)
+
+        # If the scheduler arrives on time (first 15s of the minute), align future tasks to
+        # its cadence; if it was delayed by cron fleet contention, default to phase_seconds
+        # so upcoming minutes are not contaminated by current scheduler jitter.
+        phase = now.second if now.second < 15 else self._phase_seconds
+
+        for minute_offset in range(self._lookahead_minutes + 1):
+            tick = current_tick + minute_offset * 60
+            tick_base = datetime.fromtimestamp(tick, tz=now.tzinfo or timezone.utc)
+
+            for offset in self._offsets:
+                task_name = f"{self._parent}/tasks/{source}-{tick}-{offset}"
+
+                if minute_offset == 0:
+                    schedule_time = now + timedelta(seconds=offset)
+                else:
+                    schedule_time = tick_base + timedelta(seconds=offset + phase)
+
+                task = tasks_v2.Task(
+                    name=task_name,
+                    schedule_time=schedule_time,
+                    http_request=tasks_v2.HttpRequest(
+                        http_method=tasks_v2.HttpMethod.POST,
+                        url=f"{self._collect_url}?source={source}",
+                        oidc_token=tasks_v2.OidcToken(service_account_email=self._oidc_email),
+                    ),
+                )
+                try:
+                    self._client.create_task(parent=self._parent, task=task)
+                except AlreadyExists:
+                    continue
+                if offset not in enqueued:
+                    enqueued.append(offset)
+
         return enqueued
 
 
