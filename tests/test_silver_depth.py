@@ -129,3 +129,27 @@ def test_reconstructing_at_any_snapshot_returns_the_original_book(spark):
         assert rebuilt == {"SELL": buy_levels, "BUY": sell_levels}, (
             f"{product_id} at {source_timestamp}"
         )
+
+
+def test_no_interval_crosses_an_hour_boundary_when_snapshots_are_missing(spark):
+    """A gap straddling the boundary must not carry an interval into the next partition.
+
+    Measured on live data, gaps cluster at :41 of minute 59, so this is the common case
+    rather than an edge case. Carrying the interval across would break both properties
+    hour anchoring exists to provide: an hour would no longer rebuild from its own bronze,
+    and an as-of query would have to scan the previous partition.
+    """
+    frame = snapshots(spark, [
+        (t(10, 59, 41), "DIAMOND", [level(100.0)], []),
+        (t(11, 0, 21), "DIAMOND", [level(100.0)], []),
+    ])
+
+    sell_rows = sorted(
+        (r for r in encode_depth(frame).collect() if r.side == "SELL"),
+        key=lambda r: r.valid_from,
+    )
+
+    assert [(r.valid_from, r.valid_to) for r in sell_rows] == [
+        (t(10, 59, 41), t(11, 0, 0)),
+        (t(11, 0, 21), None),
+    ]

@@ -43,8 +43,18 @@ def encode_depth(snapshots: DataFrame) -> DataFrame:
     )
     changed = anchored.filter(F.col("is_anchor") | (F.col("book") != F.col("previous_book")))
     # An interval ends where the next surviving row begins, so this leads over the changes
-    # that remain, not over every snapshot.
-    closed = changed.withColumn("valid_to", F.lead("source_timestamp").over(history))
+    # that remain, not over every snapshot. When a gap straddles an hour boundary the next
+    # change lands in the following partition, so the interval is clamped to its own hour
+    # end. least() would swallow the null and return the hour end for the final row, hence
+    # the explicit branch: no next observation means the interval is still open.
+    next_observation = F.lead("source_timestamp").over(history)
+    hour_end = F.col("hour") + F.expr("INTERVAL 1 HOUR")
+    closed = changed.withColumn("next_observation", next_observation).withColumn(
+        "valid_to",
+        F.when(F.col("next_observation").isNull(), F.lit(None).cast("timestamp")).otherwise(
+            F.least(F.col("next_observation"), hour_end)
+        ),
+    )
 
     return closed.select(
         "product_id",
