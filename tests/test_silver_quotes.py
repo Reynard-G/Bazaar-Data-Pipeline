@@ -95,3 +95,29 @@ def test_an_empty_side_cannot_be_out_of_order(spark):
 
     assert row.sell_levels_unordered_at is None
     assert row.buy_levels_unordered_at is None
+
+
+def test_equal_prices_at_adjacent_levels_are_ordered(spark):
+    # Two orders resting at the same price is ordinary, not a defect, so monotonicity is
+    # non-strict on both sides.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(100.0), level(100.0), level(101.0)], [level(90.0), level(90.0)],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at is None
+    assert row.buy_levels_unordered_at is None
+
+
+def test_a_missing_price_inside_a_book_is_an_ordering_defect(spark):
+    # A level with no price cannot be placed in the book at all. Treating it as ordered
+    # would let it through silently, which is the one thing the exceptions table exists to
+    # prevent.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(100.0), level(None), level(101.0)], [],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at == 1
