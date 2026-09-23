@@ -2,6 +2,10 @@
 
 buy_summary holds sell offers, the side you instantly buy from, so its head is the best
 sell price. sell_summary holds buy orders, so its head is the best buy price.
+
+The quick_* columns carry quick_status under Hypixel's own names, so each maps one to one
+to the source field and to Coflnet's. That makes quick_buy_* the buy_summary side, the same
+sell offers best_sell_* reads.
 """
 
 from __future__ import annotations
@@ -14,6 +18,16 @@ def _head(book: str, field: str) -> Column:
     """Top of book, or null when the side is empty. Never zero: a zero price would read as
     a free item and produce an infinite margin downstream."""
     return F.element_at(F.col(book), 1).getField(field)
+
+
+def _quick(field: str) -> Column:
+    return F.col("quick_status").getField(field)
+
+
+def _quick_price(side: str) -> Column:
+    """quick_status reports 0.0 as the price of a side with no orders. Null instead, for the
+    same reason top of book is never zero."""
+    return F.when(_quick(f"{side}Orders") > 0, _quick(f"{side}Price"))
 
 
 def _first_unordered_level(book: str, ascending: bool) -> Column:
@@ -70,4 +84,12 @@ def encode_quotes(snapshots: DataFrame) -> DataFrame:
         _first_unordered_level("sell_summary", ascending=False).alias("buy_levels_unordered_at"),
         spread_raw.alias("spread_raw"),
         (spread_raw / best_buy).alias("spread_pct"),
+        _quick_price("buy").alias("quick_buy_price"),
+        _quick("buyVolume").alias("quick_buy_volume"),
+        _quick("buyOrders").alias("quick_buy_orders"),
+        _quick("buyMovingWeek").alias("quick_buy_moving_week"),
+        _quick_price("sell").alias("quick_sell_price"),
+        _quick("sellVolume").alias("quick_sell_volume"),
+        _quick("sellOrders").alias("quick_sell_orders"),
+        _quick("sellMovingWeek").alias("quick_sell_moving_week"),
     )

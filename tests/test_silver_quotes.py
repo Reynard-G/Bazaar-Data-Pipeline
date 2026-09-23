@@ -5,7 +5,7 @@ side you instantly buy from, and sell_summary holds buy orders. Every assertion 
 written against that mapping rather than the field name.
 """
 
-from tests.builders import at, level, snapshots
+from tests.builders import at, level, quick, snapshots
 
 from silver.quotes import encode_quotes
 
@@ -121,3 +121,34 @@ def test_a_missing_price_inside_a_book_is_an_ordering_defect(spark):
     row = encode_quotes(frame).collect()[0]
 
     assert row.sell_levels_unordered_at == 1
+
+
+def test_quick_status_is_carried_under_hypixels_own_names(spark):
+    # The names follow the source so they map one to one to quick_status and to Coflnet,
+    # which makes quick_buy_* the buy_summary side: the sell offers best_sell_* reads.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(110.0)], [level(100.0)],
+        quick(buy=(111.5, 500, 3, 70_000), sell=(99.5, 400, 2, 60_000)),
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert (row.quick_buy_price, row.quick_buy_volume, row.quick_buy_orders) == (111.5, 500, 3)
+    assert row.quick_buy_moving_week == 70_000
+    assert (row.quick_sell_price, row.quick_sell_volume, row.quick_sell_orders) == (99.5, 400, 2)
+    assert row.quick_sell_moving_week == 60_000
+
+
+def test_a_side_with_no_orders_has_no_quick_price_rather_than_zero(spark):
+    # quick_status reports 0.0 for an empty side. Kept, it reads as a free item. The counts
+    # stay: zero orders is a real zero, and a week of trades outlives the book emptying.
+    frame = snapshots(spark, [(
+        at(0), "THIN", [], [level(100.0)],
+        quick(buy=(0.0, 0, 0, 1_000), sell=(99.5, 400, 2, 60_000)),
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.quick_buy_price is None
+    assert (row.quick_buy_volume, row.quick_buy_orders, row.quick_buy_moving_week) == (0, 0, 1_000)
+    assert row.quick_sell_price == 99.5

@@ -13,6 +13,7 @@ from tests.builders import bazaar_payload, entry, write_bronze
 
 from silver.bronze import read_bronze, read_staged, stage_bronze
 from silver.depth import encode_depth
+from silver.quotes import encode_quotes
 
 MOMENT = datetime(2026, 9, 18, 15, 35, 41)
 LAST_UPDATED_MS = int(MOMENT.replace(tzinfo=timezone.utc).timestamp() * 1000)
@@ -127,3 +128,21 @@ def test_staging_carries_a_malformed_object_through_as_one_reject(spark, tmp_pat
 
     assert [r.product_id for r in staged.snapshots.collect()] == ["DIAMOND"]
     assert staged.rejects.count() == 1
+
+
+def test_quick_status_reaches_quotes_through_the_staged_parse(spark, tmp_path):
+    # Moving-week totals are declared bigint: the largest seen is 1.44 billion, already
+    # within a factor of two of the int32 ceiling, so this one sits past it.
+    bronze, staging = tmp_path / "bronze", tmp_path / "staging"
+    bronze.mkdir()
+    payload = bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0, amount=7)], []))
+    payload["products"]["DIAMOND"]["quick_status"]["buyMovingWeek"] = 3_000_000_000
+    write_bronze(bronze, payload)
+
+    stage_bronze(spark, str(bronze), str(staging))
+    row = encode_quotes(read_staged(spark, str(staging)).snapshots).collect()[0]
+
+    assert row.quick_buy_moving_week == 3_000_000_000
+    assert (row.quick_buy_price, row.quick_buy_volume, row.quick_buy_orders) == (100.0, 7, 1)
+    assert row.quick_sell_price is None
+    assert row.quick_sell_orders == 0

@@ -8,13 +8,19 @@ from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 _LEVELS = "array<struct<amount:bigint,pricePerUnit:double,orders:int>>"
+# productId is left out: it repeats the map key it sits under.
+QUICK_STATUS = (
+    "struct<buyPrice:double,buyVolume:bigint,buyMovingWeek:bigint,buyOrders:int,"
+    "sellPrice:double,sellVolume:bigint,sellMovingWeek:bigint,sellOrders:int>"
+)
 CORRUPT_COLUMN = "_corrupt_record"
 
 # Declared, never inferred. `products` is a map of ~2,200 keys, so inference would yield one
 # column per product and reshape the frame whenever Hypixel lists a new item.
 BRONZE_SCHEMA = (
     "success boolean, lastUpdated bigint, "
-    f"products map<string, struct<buy_summary:{_LEVELS}, sell_summary:{_LEVELS}>>, "
+    f"products map<string, struct<buy_summary:{_LEVELS}, sell_summary:{_LEVELS}, "
+    f"quick_status:{QUICK_STATUS}>>, "
     f"{CORRUPT_COLUMN} string"
 )
 
@@ -54,7 +60,13 @@ def read_bronze(spark: SparkSession, path: str) -> BronzeRead:
             F.timestamp_millis("lastUpdated").alias("source_timestamp"),
             F.explode("products").alias("product_id", "product"),
         )
-        .select("source_timestamp", "product_id", "product.buy_summary", "product.sell_summary")
+        .select(
+            "source_timestamp",
+            "product_id",
+            "product.buy_summary",
+            "product.sell_summary",
+            "product.quick_status",
+        )
     )
     # Counting map keys keeps the snapshot index at document grain. Deriving it from the
     # exploded frame instead would shuffle one row per product to produce one row per
@@ -102,6 +114,7 @@ def stage_bronze(spark: SparkSession, bronze_path: str, staging_path: str) -> No
             "product_id",
             "product.buy_summary",
             "product.sell_summary",
+            "product.quick_status",
         )
         .write.mode("overwrite")
         .option("compression", "zstd")
@@ -114,7 +127,7 @@ def read_staged(spark: SparkSession, staging_path: str) -> BronzeRead:
     staged = spark.read.parquet(staging_path)
 
     snapshots = staged.filter(_staged_parsed()).select(
-        "source_timestamp", "product_id", "buy_summary", "sell_summary"
+        "source_timestamp", "product_id", "buy_summary", "sell_summary", "quick_status"
     )
     document_rows = (
         staged.filter(_staged_parsed())
