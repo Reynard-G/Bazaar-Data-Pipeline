@@ -33,7 +33,7 @@ def encode_depth(snapshots: DataFrame) -> DataFrame:
     marked = (
         sides.withColumn("hour", F.date_trunc("hour", F.col("source_timestamp")))
         .withColumn("previous_book", F.lag("book").over(history))
-        .withColumn("previous_hour", F.lag(F.date_trunc("hour", F.col("source_timestamp"))).over(history))
+        .withColumn("previous_hour", F.lag("hour").over(history))
     )
     # Re-emitting every book at the top of the hour keeps each partition self-contained:
     # no validity interval spans an hour, so an hour rebuilds from its own bronze alone and

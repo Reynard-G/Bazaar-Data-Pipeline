@@ -59,10 +59,10 @@ def encode_quotes(snapshots: DataFrame) -> DataFrame:
     return snapshots.select(
         "source_timestamp",
         "product_id",
-        _head("buy_summary", "pricePerUnit").alias("best_sell_price"),
+        best_sell.alias("best_sell_price"),
         _head("buy_summary", "amount").alias("best_sell_amount"),
         _head("buy_summary", "orders").alias("best_sell_orders"),
-        _head("sell_summary", "pricePerUnit").alias("best_buy_price"),
+        best_buy.alias("best_buy_price"),
         _head("sell_summary", "amount").alias("best_buy_amount"),
         _head("sell_summary", "orders").alias("best_buy_orders"),
         crossed.alias("is_crossed"),

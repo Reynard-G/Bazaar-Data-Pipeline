@@ -17,8 +17,6 @@ LEVEL_ORDER = "LEVEL_ORDER"
 CROSSED_BOOK = "CROSSED_BOOK"
 ZERO_VOLUME = "ZERO_VOLUME"
 
-EXCEPTION_COLUMNS = ("product_id", "detected_at", "exception_type", "details_json")
-
 
 def _as_exceptions(
     frame: DataFrame, exception_type: str, detected_at: datetime, details: Column

@@ -33,7 +33,7 @@ def write_partitioned(
     """
     frame.sparkSession.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")
     (
-        frame.repartition(*[F.col(column) for column in partitions])
+        frame.repartition(*partitions)
         .sortWithinPartitions(*partitions, *(sort_by or []))
         .write.mode("overwrite")
         .partitionBy(*partitions)
