@@ -180,6 +180,33 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
     ]
 
 
+def a_clean_day_of_bronze(root):
+    """A day with nothing anomalous in it: one catalogued product whose book is always
+    two-sided, ordered and uncrossed."""
+    bronze, items = root / "bronze_clean", root / "items_clean"
+    bronze.mkdir(parents=True)
+    items.mkdir(parents=True)
+    for offset in (0, 20):
+        write_bronze(bronze, bazaar_payload(
+            BASE_MS + offset * 1000, DIAMOND=([entry(100.0)], [entry(90.0)])
+        ))
+    write_items(items, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
+    return str(bronze), str(items)
+
+
+def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_path):
+    """Dynamic partition overwrite writes no directory for a frame with no rows.
+
+    The exceptions count read that day's partition back directly, so a clean day failed
+    after every table had already been written, the same trap the rejects count avoids.
+    """
+    bronze, items = a_clean_day_of_bronze(tmp_path)
+
+    counts = build_silver(spark, bronze, items, str(tmp_path / "silver"), BATCH_AT, day=DAY)
+
+    assert counts["exceptions"] == 0
+
+
 def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path):
     """The dimension was replaced whole from one day's traded products.
 

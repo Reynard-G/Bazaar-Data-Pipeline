@@ -103,7 +103,7 @@ def build_silver(
         "quotes": quotes.count(),
         "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
         "dim_products": _day_of(spark, f"{output_root}/dim_products", day).count(),
-        "exceptions": _day_of(spark, f"{output_root}/exceptions", ingested_at.date()).count(),
+        "exceptions": _count_day(spark, f"{output_root}/exceptions", ingested_at.date()),
         "rejects": _count_day(spark, f"{output_root}/rejects", day),
     }
     # Counted off the written partitions before this point: counting the frames instead
@@ -132,8 +132,8 @@ def _count_day(spark: SparkSession, path: str, day: date) -> int:
     """Rows written for one day, or zero where the day wrote no partition at all.
 
     Dynamic partition overwrite writes no directory for a frame with no rows, and a clean
-    day rejects nothing, so an absent partition is the ordinary case for rejects and means
-    exactly that nothing was rejected. Reading it as a table would fail instead.
+    day rejects nothing and may raise no exceptions, so an absent partition means exactly
+    that nothing was recorded. Reading it as a table would fail instead.
     """
     partition = f"{path}/dt={day.isoformat()}"
     location, filesystem = _filesystem(spark, partition)
