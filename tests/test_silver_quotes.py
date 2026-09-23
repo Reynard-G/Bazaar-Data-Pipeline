@@ -121,3 +121,38 @@ def test_a_missing_price_inside_a_book_is_an_ordering_defect(spark):
     row = encode_quotes(frame).collect()[0]
 
     assert row.sell_levels_unordered_at == 1
+
+
+def test_a_missing_price_on_the_last_sell_offer_is_an_ordering_defect(spark):
+    # Sorting moves a missing price to the end of an ascending book, so a null that is
+    # already last survives the comparison with the sorted copy unless it is checked for.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(100.0), level(101.0), level(None)], [],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at == 2
+
+
+def test_a_missing_price_on_the_best_buy_order_is_an_ordering_defect(spark):
+    # Buy orders descend, so the sorted copy puts a missing price first, where the best buy
+    # order sits. Unflagged, the book would pass as merely empty on its buy side.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [], [level(None), level(91.0), level(90.0)],
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.best_buy_price is None
+    assert row.buy_levels_unordered_at == 0
+
+
+def test_a_single_level_with_no_price_is_an_ordering_defect(spark):
+    # One priced level cannot be out of order with itself, but one unpriced level is still
+    # a level that cannot be placed.
+    frame = snapshots(spark, [(at(0), "DIAMOND", [level(None)], [])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.sell_levels_unordered_at == 0
