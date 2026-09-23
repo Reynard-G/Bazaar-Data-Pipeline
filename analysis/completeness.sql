@@ -5,8 +5,8 @@
 -- whose response was lost retries into a 412 and reports duplicate although the object
 -- exists, so counting stored alone would undercount.
 --
--- Every missing snapshot is attributed to one cause, from what the runs in its 20-second
--- slot saw, in this order of precedence:
+-- Every missing snapshot is attributed to one cause, from what the runs between its due
+-- time and the next snapshot's saw, in this order of precedence:
 --   source_unavailable  a fetch failed with an HTTP or network error
 --   published_late      a fetch succeeded but was served the previous book
 --   sink_failed         a fetch succeeded but the write failed
@@ -53,9 +53,11 @@ missing AS (
 ),
 
 attributed AS (
-  -- Books publish about 1 s past each 20 s boundary and fetches follow about 3 s later, so
-  -- shifting by half a second puts a book and the fetch meant to catch it in one slot.
-  -- BigQuery refuses an outer join on inequalities alone, hence the slot number.
+  -- The fetch meant to catch a book is whichever ran after it was due and before the next
+  -- one was. Pairing by a fixed slot instead assumed books publish about 1 s past each 20 s
+  -- boundary, which stopped holding during the 2026-09-22 outage when publication moved to
+  -- about 18.7 s. BigQuery refuses an outer join on inequalities alone, so each book is
+  -- offered the two 20 s buckets its window spans and the window itself filters them.
   SELECT
     missing.expected_ms,
     CASE
@@ -67,8 +69,11 @@ attributed AS (
       ELSE 'unexplained'
     END AS cause
   FROM missing
+  CROSS JOIN UNNEST([DIV(missing.expected_ms, 20000), DIV(missing.expected_ms, 20000) + 1]) AS bucket
   LEFT JOIN runs
-    ON DIV(runs.fetched_ms - 500, 20000) = DIV(missing.expected_ms - 500, 20000)
+    ON DIV(runs.fetched_ms, 20000) = bucket
+    AND runs.fetched_ms >= missing.expected_ms
+    AND runs.fetched_ms < missing.expected_ms + 20000
   GROUP BY missing.expected_ms
 ),
 
