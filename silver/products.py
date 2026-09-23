@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from typing import NamedTuple
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
+
+from silver.timestamps import timestamp_literal
 
 # Only id, name and material appear on every item. tier covers 85%, category 46% and
 # npc_sell_price 43%, so everything except the identifier and name is nullable by nature.
@@ -29,14 +31,12 @@ def read_items(spark: SparkSession, path: str, through: date) -> DataFrame:
     midnight rather than at the day's own start, because the version describing a day is
     collected at 00:15 UTC on that day.
     """
+    following_midnight = datetime.combine(through + timedelta(days=1), time(), timezone.utc)
     documents = (
         spark.read.schema(ITEMS_SCHEMA)
         .option("multiLine", "true")
         .json(path)
-        .filter(
-            F.timestamp_millis("lastUpdated")
-            < F.lit(datetime.combine(through + timedelta(days=1), time()))
-        )
+        .filter(F.timestamp_millis("lastUpdated") < timestamp_literal(following_midnight))
     )
     return documents.select(
         F.timestamp_millis("lastUpdated").alias("source_timestamp"),
@@ -98,14 +98,14 @@ def build_product_dimension(
         joined.withColumn("is_bazaar_native", F.col("in_catalog").isNull())
         # A product with no catalogue entry has no observed version, so this batch's logical
         # timestamp is the earliest moment we can honestly say we saw it traded and unlisted.
-        .withColumn("valid_from", F.coalesce("valid_from", F.lit(detected_at).cast("timestamp")))
+        .withColumn("valid_from", F.coalesce("valid_from", timestamp_literal(detected_at)))
         .withColumn("is_current", F.col("valid_to").isNull())
         .drop("in_catalog")
     )
 
     exceptions = dimension.filter("is_bazaar_native").select(
         "product_id",
-        F.lit(detected_at).cast("timestamp").alias("detected_at"),
+        timestamp_literal(detected_at).alias("detected_at"),
         F.lit(UNMATCHED_IN_ITEMS).alias("exception_type"),
         F.to_json(F.struct("product_id")).alias("details_json"),
     )

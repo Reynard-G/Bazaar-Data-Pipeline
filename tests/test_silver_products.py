@@ -7,7 +7,7 @@ books, shards, faction tokens and essences. They must survive the join, not be d
 import gzip
 import json
 
-from tests.builders import write_items
+from tests.builders import read_back, write_items
 
 from silver.products import build_product_dimension, read_items
 
@@ -15,7 +15,7 @@ from datetime import date, datetime, timezone
 
 CATALOG_MS = 1789686143064
 CATALOG_DAY = date(2026, 9, 17)  # the day CATALOG_MS falls on, and the usual bound here
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
+BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
 
 
 def test_the_items_catalog_becomes_one_row_per_item(spark, tmp_path):
@@ -72,7 +72,7 @@ def test_unmatched_products_are_recorded_as_exceptions_with_a_reason(spark, tmp_
     assert len(rows) == 1
     assert rows[0].product_id == "SHARD_KUUDRA"
     assert rows[0].exception_type == "UNMATCHED_IN_ITEMS"
-    assert rows[0].detected_at == BATCH_AT
+    assert rows[0].detected_at == read_back(BATCH_AT)
 
 
 def version_at(ms: int) -> datetime:
@@ -127,3 +127,19 @@ def test_the_catalogue_includes_the_version_fetched_on_the_day_itself(spark, tmp
     catalog = read_items(spark, str(tmp_path), through=date(2026, 9, 18))
 
     assert [r.tier for r in catalog.collect()] == ["RARE"]
+
+
+def test_the_catalogue_bound_holds_on_a_host_off_utc(spark, tmp_path, host_off_utc):
+    """The next day's catalogue is fetched at 00:15 UTC, just past the bound.
+
+    Built from a naive datetime, the bound was midnight in the host's zone: on a UTC-5 host
+    that is 05:00 UTC, so building a day read the catalogue fetched the morning after it,
+    the lookahead the bound exists to prevent.
+    """
+    next_quarter_past = int(datetime(2026, 9, 19, 0, 15, tzinfo=timezone.utc).timestamp() * 1000)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "RARE"}], next_quarter_past)
+
+    catalog = read_items(spark, str(tmp_path), through=date(2026, 9, 18))
+
+    assert [r.tier for r in catalog.collect()] == ["COMMON"]

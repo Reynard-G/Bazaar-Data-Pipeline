@@ -57,3 +57,18 @@ def spark():
     session.sparkContext.setLogLevel("ERROR")
     yield session
     session.stop()
+
+
+@pytest.fixture
+def host_off_utc(monkeypatch):
+    """The Python process on a zone other than UTC for one test, as on a developer machine.
+
+    The UTC pin above hides any literal that depends on the host rather than on its value,
+    so tests that prove host independence have to lift it. The JVM keeps its zone: only
+    Python-side conversions read this.
+    """
+    monkeypatch.setenv("TZ", "America/Chicago")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()

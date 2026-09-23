@@ -189,7 +189,7 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
     # A scheduled run fires early on day N+1 and must build day N. Defaulting to today would
     # build a day still in progress and then never revisit it.
     requested = arguments.date or str((today or datetime.now(timezone.utc).date()) - timedelta(days=1))
-    day = datetime.strptime(requested, "%Y-%m-%d")
+    day = datetime.strptime(requested, "%Y-%m-%d").replace(tzinfo=timezone.utc)
     lake = arguments.lake.rstrip("/")
     return RunPlan(
         bronze_path=f"{lake}/bronze/bazaar/dt={requested}",

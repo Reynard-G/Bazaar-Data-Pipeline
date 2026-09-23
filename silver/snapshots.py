@@ -13,6 +13,8 @@ from datetime import datetime
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
+from silver.timestamps import timestamp_literal
+
 
 def encode_snapshots(documents: DataFrame, ingested_at: datetime) -> DataFrame:
     """Index one row per snapshot, from the document grain read_bronze already counted.
@@ -33,6 +35,6 @@ def encode_snapshots(documents: DataFrame, ingested_at: datetime) -> DataFrame:
             "source_timestamp",
             "product_count",
             gap_before.alias("gap_before_seconds"),
-            F.lit(ingested_at).cast("timestamp").alias("ingested_at"),
+            timestamp_literal(ingested_at).alias("ingested_at"),
         )
     )

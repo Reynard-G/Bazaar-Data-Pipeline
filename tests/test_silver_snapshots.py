@@ -9,12 +9,12 @@ from datetime import datetime, timezone
 
 from pyspark.sql import functions as F
 
-from tests.builders import at, bazaar_payload, documents, entry, write_bronze
+from tests.builders import at, bazaar_payload, documents, entry, read_back, write_bronze
 
 from silver.bronze import read_bronze
 from silver.snapshots import encode_snapshots
 
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
+BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
 LAST_UPDATED_MS = int(at(0).replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
@@ -27,7 +27,7 @@ def test_one_row_per_snapshot_counting_its_products(spark):
     )
 
     assert [(r.source_timestamp, r.product_count) for r in rows] == [(at(0), 2), (at(20), 1)]
-    assert rows[0].ingested_at == BATCH_AT
+    assert rows[0].ingested_at == read_back(BATCH_AT)
 
 
 def test_each_snapshot_records_the_gap_since_the_previous_one(spark):

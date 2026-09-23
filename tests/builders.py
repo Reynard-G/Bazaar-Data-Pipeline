@@ -1,12 +1,14 @@
 """Frame builders shared by the silver transform tests.
 
-Naive datetimes throughout: conftest pins both the JVM and Python to UTC, so these are UTC
-wall times and survive a Spark round trip unchanged.
+Frame inputs are naive datetimes: conftest pins both the JVM and Python to UTC, so these are
+UTC wall times and survive a Spark round trip unchanged. Instants handed to the pipeline
+itself, such as a batch's logical timestamp, are timezone-aware, because timestamp_literal
+refuses naive ones.
 """
 
 import gzip
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 
 HOUR = datetime(2026, 9, 18, 10, 0, 0)
 HOUR_END = datetime(2026, 9, 18, 11, 0, 0)
@@ -16,6 +18,11 @@ SNAPSHOT_SCHEMA = (
     "buy_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
     "sell_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>"
 )
+
+
+def read_back(moment: datetime) -> datetime:
+    """An aware instant as Spark returns it: naive, in the process zone, which is UTC here."""
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def at(second: int) -> datetime:

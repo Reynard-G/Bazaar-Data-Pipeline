@@ -10,6 +10,8 @@ from datetime import datetime
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
+from silver.timestamps import timestamp_literal
+
 # An empty side is stored as one row at this level, with null price, amount and orders.
 EMPTY_BOOK_LEVEL = -1
 
@@ -81,5 +83,5 @@ def book_at(depth: DataFrame, when: datetime) -> DataFrame:
     Hour anchoring guarantees no interval crosses an hour, so the matching rows always sit
     in the partition covering `when` and this never scans backwards.
     """
-    moment = F.lit(when).cast("timestamp")
+    moment = timestamp_literal(when)
     return depth.filter((F.col("valid_from") <= moment) & (F.col("valid_to") > moment))

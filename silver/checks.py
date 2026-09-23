@@ -13,6 +13,8 @@ from datetime import datetime
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
+from silver.timestamps import timestamp_literal
+
 LEVEL_ORDER = "LEVEL_ORDER"
 CROSSED_BOOK = "CROSSED_BOOK"
 ZERO_VOLUME = "ZERO_VOLUME"
@@ -23,7 +25,7 @@ def _as_exceptions(
 ) -> DataFrame:
     return frame.select(
         "product_id",
-        F.lit(detected_at).cast("timestamp").alias("detected_at"),
+        timestamp_literal(detected_at).alias("detected_at"),
         F.lit(exception_type).alias("exception_type"),
         details.alias("details_json"),
     ).distinct()
@@ -65,7 +67,7 @@ def check_level_order(quotes: DataFrame, detected_at: datetime) -> DataFrame:
         )
         .select(
             "product_id",
-            F.lit(detected_at).cast("timestamp").alias("detected_at"),
+            timestamp_literal(detected_at).alias("detected_at"),
             F.lit(LEVEL_ORDER).alias("exception_type"),
             F.to_json(
                 F.struct(
@@ -100,7 +102,7 @@ def check_quotes(quotes: DataFrame, detected_at: datetime) -> DataFrame:
         )
         .select(
             "product_id",
-            F.lit(detected_at).cast("timestamp").alias("detected_at"),
+            timestamp_literal(detected_at).alias("detected_at"),
             F.lit(ZERO_VOLUME).alias("exception_type"),
             F.to_json(F.struct("snapshots_untraded", "first_seen", "last_seen")).alias(
                 "details_json"

@@ -10,7 +10,7 @@ from silver.job import TABLES, _day_of, build_silver, plan_run
 BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
 CATALOG_MS = BASE_MS - 86_400_000
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
+BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
 DAY = date(2026, 9, 18)
 
 
@@ -70,7 +70,7 @@ def test_the_cli_derives_paths_and_a_deterministic_timestamp_from_the_date():
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.items_path == "gs://bucket/bronze/items"
     assert plan.output_root == "gs://bucket/silver"
-    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0)
+    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0, tzinfo=timezone.utc)
 
 
 def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day():
@@ -79,7 +79,7 @@ def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day
     plan = plan_run(["--lake", "gs://bucket"], today=date(2026, 9, 20))
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
-    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0)
+    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0, tzinfo=timezone.utc)
 
 
 def a_second_day_of_bronze(root):

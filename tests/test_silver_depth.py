@@ -4,7 +4,7 @@ The input frame is one row per (snapshot, product) carrying both raw summaries, 
 the shape bronze unnests to. The output is one row per level per validity interval.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from silver.depth import book_at, encode_depth
 
@@ -118,7 +118,7 @@ def test_reconstructing_at_any_snapshot_returns_the_original_book(spark):
     depth = encode_depth(snapshots(spark, history)).cache()
 
     for source_timestamp, product_id, buy_levels, sell_levels in history:
-        rows = [r for r in book_at(depth, source_timestamp).collect() if r.product_id == product_id]
+        rows = [r for r in book_at(depth, source_timestamp.replace(tzinfo=timezone.utc)).collect() if r.product_id == product_id]
         rebuilt = {
             side: [
                 (r.price_per_unit, r.amount, r.orders)
