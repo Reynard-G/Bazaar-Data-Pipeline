@@ -207,6 +207,31 @@ def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_pa
     assert counts["exceptions"] == 0
 
 
+def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_exception(
+    spark, tmp_path
+):
+    """Half the market is permanently absent from the items catalogue.
+
+    Raising each such product as an exception wrote 1,171 identical rows every day for a
+    condition that never changes, while the dimension already records it for every day as
+    is_bazaar_native.
+    """
+    bronze, items = a_day_of_bronze(tmp_path)
+    output = str(tmp_path / "silver")
+
+    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+
+    exceptions = _day_of(spark, f"{output}/exceptions", BATCH_AT.date()).collect()
+    assert {(row.product_id, row.exception_type) for row in exceptions} == {
+        ("SHARD_KUUDRA", "ZERO_VOLUME")
+    }
+    dimension = _day_of(spark, f"{output}/dim_products", DAY).collect()
+    assert {row.product_id: row.is_bazaar_native for row in dimension} == {
+        "DIAMOND": False,
+        "SHARD_KUUDRA": True,
+    }
+
+
 def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path):
     """The dimension was replaced whole from one day's traded products.
 

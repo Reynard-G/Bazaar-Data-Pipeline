@@ -1,4 +1,4 @@
-"""The product dimension and the exceptions it routes around.
+"""The product dimension, which has to keep what the catalogue lacks.
 
 Roughly 53% of live Bazaar products have no entry in the items catalog: tiered enchantment
 books, shards, faction tokens and essences. They must survive the join, not be dropped.
@@ -7,7 +7,7 @@ books, shards, faction tokens and essences. They must survive the join, not be d
 import gzip
 import json
 
-from tests.builders import read_back, write_items
+from tests.builders import write_items
 
 from silver.products import build_product_dimension, read_items
 
@@ -44,11 +44,11 @@ def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spa
     write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
     catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
 
-    built = build_product_dimension(
+    dimension = build_product_dimension(
         traded(spark, "DIAMOND", "ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"), catalog, detected_at=BATCH_AT
     )
 
-    rows = {r.product_id: r for r in built.dimension.collect()}
+    rows = {r.product_id: r for r in dimension.collect()}
     assert rows["DIAMOND"].is_bazaar_native is False
     assert rows["DIAMOND"].item_name == "Diamond"
     assert rows["DIAMOND"].tier == "COMMON"
@@ -56,23 +56,6 @@ def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spa
     native = rows["ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"]
     assert native.is_bazaar_native is True
     assert native.item_name is None
-
-
-def test_unmatched_products_are_recorded_as_exceptions_with_a_reason(spark, tmp_path):
-    # detected_at is supplied by the caller rather than read from the clock, so reprocessing
-    # a past batch reproduces the same rows instead of stamping them with today's date.
-    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond"}], CATALOG_MS)
-    catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
-
-    built = build_product_dimension(
-        traded(spark, "DIAMOND", "SHARD_KUUDRA"), catalog, detected_at=BATCH_AT
-    )
-
-    rows = built.exceptions.collect()
-    assert len(rows) == 1
-    assert rows[0].product_id == "SHARD_KUUDRA"
-    assert rows[0].exception_type == "UNMATCHED_IN_ITEMS"
-    assert rows[0].detected_at == read_back(BATCH_AT)
 
 
 def version_at(ms: int) -> datetime:
@@ -92,8 +75,8 @@ def test_the_dimension_versions_attributes_only_when_they_change(spark, tmp_path
 
     # Bounded past the third version, so all three are in scope for the day being built.
     catalog = read_items(spark, str(tmp_path), version_at(third).date())
-    built = build_product_dimension(traded(spark, "DIAMOND"), catalog, BATCH_AT)
-    rows = sorted(built.dimension.collect(), key=lambda r: r.valid_from)
+    dimension = build_product_dimension(traded(spark, "DIAMOND"), catalog, BATCH_AT)
+    rows = sorted(dimension.collect(), key=lambda r: r.valid_from)
 
     assert [(r.tier, r.valid_from, r.valid_to, r.is_current) for r in rows] == [
         ("COMMON", version_at(first), version_at(third), False),

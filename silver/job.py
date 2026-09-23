@@ -70,15 +70,15 @@ def build_silver(
     # encode_quotes keeps one row per product per snapshot including the empty books, so
     # the distinct set is the same one the exploded frame would give.
     traded = quotes.select("product_id").distinct()
-    products = build_product_dimension(
+    dimension = build_product_dimension(
         traded, read_items(spark, items_path, through=day), ingested_at
     )
 
-    # One exceptions table, three sources. Everything anomalous is recorded rather than
-    # dropped, and the gold layer excludes it deliberately.
-    exceptions = (
-        products.exceptions.unionByName(check_quotes(quotes, ingested_at))
-        .unionByName(check_level_order(quotes, ingested_at))
+    # Everything anomalous in the books is recorded rather than dropped, and the gold layer
+    # excludes it deliberately. A product absent from the catalogue is not an anomaly: the
+    # dimension carries it as is_bazaar_native.
+    exceptions = check_quotes(quotes, ingested_at).unionByName(
+        check_level_order(quotes, ingested_at)
     )
 
     write_partitioned(
@@ -92,7 +92,7 @@ def build_silver(
     # products that traded on it, dropping everything first seen afterwards. Current state
     # is the newest partition, never the table read whole.
     write_partitioned(
-        _for_day(products.dimension, day),
+        _for_day(dimension, day),
         f"{output_root}/dim_products",
         ["dt"],
         sort_by=["product_id"],

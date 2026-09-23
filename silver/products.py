@@ -1,9 +1,9 @@
-"""The product dimension built from the items catalog, and the exceptions it routes around."""
+"""The product dimension: every product traded on a day, with the catalogue's attributes
+where the items catalog has an entry for it."""
 
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta, timezone
-from typing import NamedTuple
 
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
@@ -12,8 +12,6 @@ from silver.timestamps import timestamp_literal
 
 # Only id, name and material appear on every item. tier covers 85%, category 46% and
 # npc_sell_price 43%, so everything except the identifier and name is nullable by nature.
-UNMATCHED_IN_ITEMS = "UNMATCHED_IN_ITEMS"
-
 ITEMS_SCHEMA = (
     "success boolean, lastUpdated bigint, "
     "items array<struct<id:string, name:string, tier:string, category:string, "
@@ -51,25 +49,21 @@ def read_items(spark: SparkSession, path: str, through: date) -> DataFrame:
     )
 
 
-class ProductDimension(NamedTuple):
-    """Both halves of the catalogue join. Nothing is dropped: what fails to match is
-    carried in the dimension as bazaar-native and recorded in exceptions."""
-
-    dimension: DataFrame
-    exceptions: DataFrame
-
-
 def build_product_dimension(
     traded_products: DataFrame, catalog: DataFrame, detected_at: datetime
-) -> ProductDimension:
+) -> DataFrame:
     """Attach catalogue attributes to every traded product.
 
     The join is a left join by necessity, not by preference. Roughly 53% of live Bazaar
     products have no catalogue entry, so an inner join would silently discard more than half
-    the market, and a failing join would stop the pipeline on a permanent condition.
+    the market, and a failing join would stop the pipeline on a permanent condition. Those
+    products are carried as bazaar-native, which is the record that they are uncatalogued:
+    the condition never changes, so it is a property of the product and not a daily
+    exception.
 
     detected_at is the batch's logical timestamp rather than the wall clock, so reprocessing
-    a past batch reproduces the same exception rows instead of restamping them with today.
+    a past batch reproduces the same valid_from for bazaar-native products instead of
+    restamping them with today.
     """
     history = Window.partitionBy("product_id").orderBy("source_timestamp")
     attributes = F.struct("item_name", "category", "tier", "npc_sell_price")
@@ -94,7 +88,7 @@ def build_product_dimension(
     )
 
     joined = traded_products.join(versioned, on="product_id", how="left")
-    dimension = (
+    return (
         joined.withColumn("is_bazaar_native", F.col("in_catalog").isNull())
         # A product with no catalogue entry has no observed version, so this batch's logical
         # timestamp is the earliest moment we can honestly say we saw it traded and unlisted.
@@ -102,11 +96,3 @@ def build_product_dimension(
         .withColumn("is_current", F.col("valid_to").isNull())
         .drop("in_catalog")
     )
-
-    exceptions = dimension.filter("is_bazaar_native").select(
-        "product_id",
-        timestamp_literal(detected_at).alias("detected_at"),
-        F.lit(UNMATCHED_IN_ITEMS).alias("exception_type"),
-        F.to_json(F.struct("product_id")).alias("details_json"),
-    )
-    return ProductDimension(dimension, exceptions)
