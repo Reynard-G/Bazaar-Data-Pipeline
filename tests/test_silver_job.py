@@ -83,7 +83,12 @@ def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day
 
 
 def a_second_day_of_bronze(root):
-    """The day after a_day_of_bronze, written to its own bronze directory."""
+    """The day after a_day_of_bronze, written to its own bronze directory.
+
+    It trades a product the first day never saw, and nothing in it is malformed: a later
+    day introducing a product is the ordinary case, and a day without rejects is every
+    production day so far.
+    """
     bronze, items = root / "bronze_next", root / "items"
     bronze.mkdir(parents=True)
     next_day_ms = BASE_MS + 86_400_000
@@ -92,6 +97,7 @@ def a_second_day_of_bronze(root):
             next_day_ms + offset * 1000,
             DIAMOND=([entry(100.0)], [entry(90.0)]),
             SHARD_KUUDRA=([], []),
+            ENCHANTED_DIAMOND=([entry(1600.0)], [entry(1500.0)]),
         ))
     return str(bronze), str(items)
 
@@ -151,3 +157,65 @@ def test_the_staged_parse_is_removed_once_the_day_is_built(spark, tmp_path):
 
     assert counts["rejects"] == 1
     assert not (output / "_staging" / f"dt={DAY}").exists()
+
+
+def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
+    """The table whose purpose is to lose nothing has to retain across days.
+
+    Written whole, every daily run replaced it with that day's rejects, and a day with
+    none replaced it with nothing. Every production run so far has been clean, so the
+    defect destroyed no data before it was found.
+    """
+    output = str(tmp_path / "silver")
+    first_bronze, items = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+
+    second_bronze, _ = a_second_day_of_bronze(tmp_path)
+    counts = build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+
+    assert counts["rejects"] == 0
+    kept = spark.read.parquet(f"{output}/rejects").collect()
+    assert [(str(row.dt), row.object_key.rsplit("/", 1)[-1]) for row in kept] == [
+        ("2026-09-18", "1789740000000.json.gz")
+    ]
+
+
+def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path):
+    """The dimension was replaced whole from one day's traded products.
+
+    Rebuilding a past day therefore narrowed the whole dimension to the products that
+    traded on it, silently dropping every product first seen afterwards from a table the
+    gold layer joins against.
+    """
+    output = str(tmp_path / "silver")
+    first_bronze, items = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+    second_bronze, _ = a_second_day_of_bronze(tmp_path)
+    build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+
+    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+
+    dimension = spark.read.parquet(f"{output}/dim_products")
+    assert "ENCHANTED_DIAMOND" in {row.product_id for row in dimension.collect()}
+
+
+def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(spark, tmp_path):
+    """The catalogue keeps growing, so an unbounded read of it is not replayable.
+
+    read_items took every version ever fetched, so rebuilding a past day attached
+    catalogue versions that did not exist on it and produced more rows than the original
+    run. The exit criterion is that a rebuilt day is identical, not merely similar.
+    """
+    output = str(tmp_path / "silver")
+    bronze, items = a_day_of_bronze(tmp_path)
+    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    original = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
+
+    # The catalogue gains a version two days after the day being rebuilt.
+    write_items(tmp_path / "items", [
+        {"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}
+    ], BASE_MS + 2 * 86_400_000)
+    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+
+    rebuilt = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
+    assert rebuilt == original

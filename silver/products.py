@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from typing import NamedTuple
 
 from pyspark.sql import DataFrame, SparkSession, Window
@@ -19,9 +19,25 @@ ITEMS_SCHEMA = (
 )
 
 
-def read_items(spark: SparkSession, path: str) -> DataFrame:
-    """One row per catalogue entry. The items endpoint returns an array, not a map."""
-    documents = spark.read.schema(ITEMS_SCHEMA).option("multiLine", "true").json(path)
+def read_items(spark: SparkSession, path: str, through: date) -> DataFrame:
+    """One row per catalogue entry, up to the end of `through`.
+
+    The items endpoint returns an array, not a map. It is fetched daily and the lake keeps
+    every version, so reading all of them would attach versions to a day that did not exist
+    on it: a rebuild months later would open SCD Type 2 rows the original run never saw and
+    the day would no longer replay identically. The bound is exclusive at the following
+    midnight rather than at the day's own start, because the version describing a day is
+    collected at 00:15 UTC on that day.
+    """
+    documents = (
+        spark.read.schema(ITEMS_SCHEMA)
+        .option("multiLine", "true")
+        .json(path)
+        .filter(
+            F.timestamp_millis("lastUpdated")
+            < F.lit(datetime.combine(through + timedelta(days=1), time()))
+        )
+    )
     return documents.select(
         F.timestamp_millis("lastUpdated").alias("source_timestamp"),
         F.explode("items").alias("item"),

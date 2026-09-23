@@ -11,9 +11,10 @@ from tests.builders import write_items
 
 from silver.products import build_product_dimension, read_items
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 CATALOG_MS = 1789686143064
+CATALOG_DAY = date(2026, 9, 17)  # the day CATALOG_MS falls on, and the usual bound here
 BATCH_AT = datetime(2026, 9, 19, 3, 0, 0)
 
 
@@ -25,7 +26,7 @@ def test_the_items_catalog_becomes_one_row_per_item(spark, tmp_path):
         {"id": "ROUGH_RUBY_GEM", "name": "Rough Ruby Gem", "material": "SKULL_ITEM"},
     ], CATALOG_MS)
 
-    rows = {r.product_id: r for r in read_items(spark, str(tmp_path)).collect()}
+    rows = {r.product_id: r for r in read_items(spark, str(tmp_path), CATALOG_DAY).collect()}
 
     assert rows["DIAMOND"].item_name == "Diamond"
     assert rows["DIAMOND"].category == "MINING"
@@ -41,7 +42,7 @@ def traded(spark, *product_ids):
 
 def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spark, tmp_path):
     write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
-    catalog = read_items(spark, str(tmp_path))
+    catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
 
     built = build_product_dimension(
         traded(spark, "DIAMOND", "ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"), catalog, detected_at=BATCH_AT
@@ -61,7 +62,7 @@ def test_unmatched_products_are_recorded_as_exceptions_with_a_reason(spark, tmp_
     # detected_at is supplied by the caller rather than read from the clock, so reprocessing
     # a past batch reproduces the same rows instead of stamping them with today's date.
     write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond"}], CATALOG_MS)
-    catalog = read_items(spark, str(tmp_path))
+    catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
 
     built = build_product_dimension(
         traded(spark, "DIAMOND", "SHARD_KUUDRA"), catalog, detected_at=BATCH_AT
@@ -89,10 +90,40 @@ def test_the_dimension_versions_attributes_only_when_they_change(spark, tmp_path
     write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], second)
     write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}], third)
 
-    built = build_product_dimension(traded(spark, "DIAMOND"), read_items(spark, str(tmp_path)), BATCH_AT)
+    # Bounded past the third version, so all three are in scope for the day being built.
+    catalog = read_items(spark, str(tmp_path), version_at(third).date())
+    built = build_product_dimension(traded(spark, "DIAMOND"), catalog, BATCH_AT)
     rows = sorted(built.dimension.collect(), key=lambda r: r.valid_from)
 
     assert [(r.tier, r.valid_from, r.valid_to, r.is_current) for r in rows] == [
         ("COMMON", version_at(first), version_at(third), False),
         ("UNCOMMON", version_at(third), None, True),
     ]
+
+
+def test_the_catalogue_stops_at_the_end_of_the_day_being_built(spark, tmp_path):
+    """A day is only replayable if the catalogue it reads is the one that day saw.
+
+    The items endpoint is fetched daily and the lake keeps every version, so an unbounded
+    read gives a rebuild attributes and version rows that did not exist on the day it
+    claims to describe.
+    """
+    day_before = CATALOG_MS - 86_400_000
+    day_after = CATALOG_MS + 86_400_000
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], day_before)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}], day_after)
+
+    catalog = read_items(spark, str(tmp_path), through=version_at(CATALOG_MS).date())
+
+    assert [r.tier for r in catalog.collect()] == ["COMMON"]
+
+
+def test_the_catalogue_includes_the_version_fetched_on_the_day_itself(spark, tmp_path):
+    # The items snapshot is collected at 00:15 UTC, so the version describing a day arrives
+    # just after that day's own midnight. Bounding at the start of the day would miss it.
+    quarter_past_midnight = int(datetime(2026, 9, 18, 0, 15, tzinfo=timezone.utc).timestamp() * 1000)
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond", "tier": "RARE"}], quarter_past_midnight)
+
+    catalog = read_items(spark, str(tmp_path), through=date(2026, 9, 18))
+
+    assert [r.tier for r in catalog.collect()] == ["RARE"]

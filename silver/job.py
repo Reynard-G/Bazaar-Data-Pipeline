@@ -59,7 +59,9 @@ def build_silver(
         ["dt"],
         sort_by=["source_timestamp"],
     )
-    _write_whole(bronze.rejects, f"{output_root}/rejects")
+    write_partitioned(
+        _for_day(bronze.rejects, day), f"{output_root}/rejects", ["dt"], sort_by=["object_key"]
+    )
 
     depth = _day_of(spark, f"{output_root}/depth", day)
     quotes = _day_of(spark, f"{output_root}/quotes", day)
@@ -68,7 +70,9 @@ def build_silver(
     # encode_quotes keeps one row per product per snapshot including the empty books, so
     # the distinct set is the same one the exploded frame would give.
     traded = quotes.select("product_id").distinct()
-    products = build_product_dimension(traded, read_items(spark, items_path), ingested_at)
+    products = build_product_dimension(
+        traded, read_items(spark, items_path, through=day), ingested_at
+    )
 
     # One exceptions table, three sources. Everything anomalous is recorded rather than
     # dropped, and the gold layer excludes it deliberately.
@@ -83,17 +87,24 @@ def build_silver(
         ["dt"],
         sort_by=["product_id"],
     )
-    # The dimension is current state rebuilt from every catalogue version, not a daily slice,
-    # so it is replaced whole rather than by partition.
-    _write_whole(products.dimension, f"{output_root}/dim_products")
+    # The dimension is the catalogue as this day knew it, so it is a daily slice like the
+    # rest. Replacing it whole meant rebuilding a past day narrowed the entire table to the
+    # products that traded on it, dropping everything first seen afterwards. Current state
+    # is the newest partition, never the table read whole.
+    write_partitioned(
+        _for_day(products.dimension, day),
+        f"{output_root}/dim_products",
+        ["dt"],
+        sort_by=["product_id"],
+    )
 
     counts = {
         "depth": depth.count(),
         "quotes": quotes.count(),
         "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
-        "dim_products": spark.read.parquet(f"{output_root}/dim_products").count(),
+        "dim_products": _day_of(spark, f"{output_root}/dim_products", day).count(),
         "exceptions": _day_of(spark, f"{output_root}/exceptions", ingested_at.date()).count(),
-        "rejects": spark.read.parquet(f"{output_root}/rejects").count(),
+        "rejects": _count_day(spark, f"{output_root}/rejects", day),
     }
     # Counted off the written partitions before this point: counting the frames instead
     # would re-execute their lineage, and after staging is gone that lineage is unreadable.
@@ -101,14 +112,34 @@ def build_silver(
     return counts
 
 
-def _remove(spark: SparkSession, path: str) -> None:
-    """Drop the staged parse now that every table is written.
+def _filesystem(spark: SparkSession, path: str):
+    """The Hadoop path and its filesystem.
 
-    Spark exposes no public filesystem API, so this goes through the Hadoop one the
-    session already holds.
+    Spark exposes no public filesystem API, so anything that has to look at the lake as
+    files rather than as tables goes through the Hadoop one the session already holds.
     """
     location = spark._jvm.org.apache.hadoop.fs.Path(path)
-    location.getFileSystem(spark._jsc.hadoopConfiguration()).delete(location, True)
+    return location, location.getFileSystem(spark._jsc.hadoopConfiguration())
+
+
+def _remove(spark: SparkSession, path: str) -> None:
+    """Drop the staged parse now that every table is written."""
+    location, filesystem = _filesystem(spark, path)
+    filesystem.delete(location, True)
+
+
+def _count_day(spark: SparkSession, path: str, day: date) -> int:
+    """Rows written for one day, or zero where the day wrote no partition at all.
+
+    Dynamic partition overwrite writes no directory for a frame with no rows, and a clean
+    day rejects nothing, so an absent partition is the ordinary case for rejects and means
+    exactly that nothing was rejected. Reading it as a table would fail instead.
+    """
+    partition = f"{path}/dt={day.isoformat()}"
+    location, filesystem = _filesystem(spark, partition)
+    if not filesystem.exists(location):
+        return 0
+    return spark.read.parquet(partition).count()
 
 
 def _day_of(spark: SparkSession, path: str, day: date) -> DataFrame:
@@ -127,8 +158,9 @@ def _with_date(frame: DataFrame, column: str) -> DataFrame:
     return frame.withColumn("dt", F.date_format(column, "yyyy-MM-dd"))
 
 
-def _write_whole(frame: DataFrame, path: str) -> None:
-    frame.write.mode("overwrite").option("compression", "zstd").parquet(path)
+def _for_day(frame: DataFrame, day: date) -> DataFrame:
+    """Partition a table that carries no timestamp of its own by the day that built it."""
+    return frame.withColumn("dt", F.lit(day.isoformat()))
 
 
 class RunPlan(NamedTuple):
