@@ -8,15 +8,15 @@ reveals, and the two are joined on the snapshot timestamp when both are needed.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
-from silver.timestamps import timestamp_literal
+from silver.timestamps import date_literal
 
 
-def encode_snapshots(documents: DataFrame, ingested_at: datetime) -> DataFrame:
+def encode_snapshots(documents: DataFrame, batch_date: date) -> DataFrame:
     """Index one row per snapshot, from the document grain read_bronze already counted.
 
     gap_before_seconds turns gap detection into a query over this table rather than another
@@ -35,6 +35,6 @@ def encode_snapshots(documents: DataFrame, ingested_at: datetime) -> DataFrame:
             "source_timestamp",
             "product_count",
             gap_before.alias("gap_before_seconds"),
-            timestamp_literal(ingested_at).alias("ingested_at"),
+            date_literal(batch_date).alias("batch_date"),
         )
     )

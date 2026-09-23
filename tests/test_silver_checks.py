@@ -5,15 +5,15 @@ that can and does emit odd books, and halting would turn a data quirk into an ou
 """
 
 import json
-from datetime import datetime, timezone
+from datetime import date
 
-from tests.builders import at, level, read_back, snapshots
+from tests.builders import at, level, snapshots
 
 from silver.checks import check_level_order, check_quotes
 from silver.depth import encode_depth
 from silver.quotes import encode_quotes
 
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
+BATCH_DATE = date(2026, 9, 18)
 
 
 def test_a_book_whose_levels_run_the_wrong_way_is_reported(spark):
@@ -25,11 +25,11 @@ def test_a_book_whose_levels_run_the_wrong_way_is_reported(spark):
         (at(0), "REVERSED", [level(101.0), level(100.0)], []),
     ])
 
-    rows = check_level_order(encode_quotes(frame), detected_at=BATCH_AT).collect()
+    rows = check_level_order(encode_quotes(frame), batch_date=BATCH_DATE).collect()
 
     assert [r.product_id for r in rows] == ["REVERSED"]
     assert rows[0].exception_type == "LEVEL_ORDER"
-    assert rows[0].detected_at == read_back(BATCH_AT)
+    assert rows[0].batch_date == BATCH_DATE
     assert json.loads(rows[0].details_json)["depth_level"] == 1
 
 
@@ -41,7 +41,7 @@ def test_a_crossed_book_becomes_an_exception(spark):
         (at(0), "NORMAL", [level(110.0)], [level(100.0)]),
     ])
 
-    rows = check_quotes(encode_quotes(frame), detected_at=BATCH_AT).collect()
+    rows = check_quotes(encode_quotes(frame), batch_date=BATCH_DATE).collect()
 
     assert [r.product_id for r in rows] == ["CROSSED"]
     assert rows[0].exception_type == "CROSSED_BOOK"
@@ -55,7 +55,7 @@ def test_only_a_product_with_no_orders_on_either_side_is_zero_volume(spark):
         (at(0), "ONE_SIDED", [level(100.0)], []),
     ])
 
-    rows = check_quotes(encode_quotes(frame), detected_at=BATCH_AT).collect()
+    rows = check_quotes(encode_quotes(frame), batch_date=BATCH_DATE).collect()
 
     assert [(r.product_id, r.exception_type) for r in rows] == [("DEAD", "ZERO_VOLUME")]
 
@@ -73,7 +73,7 @@ def test_a_persistently_untraded_product_is_reported_once_not_once_per_snapshot(
         (at(40), "DEAD", [], []),
     ])
 
-    rows = check_quotes(encode_quotes(frame), detected_at=BATCH_AT).collect()
+    rows = check_quotes(encode_quotes(frame), batch_date=BATCH_DATE).collect()
 
     assert len(rows) == 1
     assert rows[0].product_id == "DEAD"
@@ -92,7 +92,7 @@ def test_a_persistently_unordered_book_is_reported_once_not_once_per_snapshot(sp
         (at(40), "REVERSED", [level(101.0), level(100.0)], []),
     ])
 
-    rows = check_level_order(encode_quotes(frame), detected_at=BATCH_AT).collect()
+    rows = check_level_order(encode_quotes(frame), batch_date=BATCH_DATE).collect()
 
     assert len(rows) == 1
     assert json.loads(rows[0].details_json)["snapshots_unordered"] == 3

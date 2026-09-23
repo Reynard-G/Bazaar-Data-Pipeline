@@ -5,16 +5,16 @@ collector stopped writing a fetch-log object per run, so those are no longer ava
 Spark job reading the lake. This table carries only what the payload itself reveals.
 """
 
-from datetime import datetime, timezone
+from datetime import date, timezone
 
 from pyspark.sql import functions as F
 
-from tests.builders import at, bazaar_payload, documents, entry, read_back, write_bronze
+from tests.builders import at, bazaar_payload, documents, entry, write_bronze
 
 from silver.bronze import read_bronze
 from silver.snapshots import encode_snapshots
 
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
+BATCH_DATE = date(2026, 9, 18)
 LAST_UPDATED_MS = int(at(0).replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
@@ -22,12 +22,12 @@ def test_one_row_per_snapshot_counting_its_products(spark):
     document_rows = documents(spark, [(at(0), 2), (at(20), 1)])
 
     rows = sorted(
-        encode_snapshots(document_rows, ingested_at=BATCH_AT).collect(),
+        encode_snapshots(document_rows, batch_date=BATCH_DATE).collect(),
         key=lambda r: r.source_timestamp,
     )
 
     assert [(r.source_timestamp, r.product_count) for r in rows] == [(at(0), 2), (at(20), 1)]
-    assert rows[0].ingested_at == read_back(BATCH_AT)
+    assert rows[0].batch_date == BATCH_DATE
 
 
 def test_each_snapshot_records_the_gap_since_the_previous_one(spark):
@@ -37,7 +37,7 @@ def test_each_snapshot_records_the_gap_since_the_previous_one(spark):
     document_rows = documents(spark, [(at(0), 1), (at(20), 1), (at(60), 1)])
 
     rows = sorted(
-        encode_snapshots(document_rows, ingested_at=BATCH_AT).collect(),
+        encode_snapshots(document_rows, batch_date=BATCH_DATE).collect(),
         key=lambda r: r.source_timestamp,
     )
 
@@ -57,7 +57,7 @@ def test_the_index_is_built_from_document_counts_not_from_exploded_products(spar
         ))
     bronze = read_bronze(spark, str(tmp_path))
 
-    from_documents = encode_snapshots(bronze.documents, ingested_at=BATCH_AT)
+    from_documents = encode_snapshots(bronze.documents, batch_date=BATCH_DATE)
     from_products = (
         bronze.snapshots.groupBy("source_timestamp").agg(F.count("*").alias("product_count"))
     )

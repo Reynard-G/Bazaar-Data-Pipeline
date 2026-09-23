@@ -1,8 +1,8 @@
-"""Timestamp literals that name the same instant on every host."""
+"""Date and timestamp literals that name the same value on every host."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from pyspark.sql import Column
 from pyspark.sql import functions as F
@@ -21,3 +21,14 @@ def timestamp_literal(moment: datetime) -> Column:
     if moment.tzinfo is None:
         raise ValueError(f"{moment!r} is naive; pass a timezone-aware datetime")
     return F.timestamp_micros(F.lit((moment - EPOCH) // timedelta(microseconds=1)))
+
+
+def date_literal(day: date) -> Column:
+    """A date column holding one calendar day, built from its ISO text.
+
+    A datetime is refused even though Python counts it as a date: it would be truncated to
+    its own local day, which for an aware value off UTC can be the wrong one.
+    """
+    if isinstance(day, datetime):
+        raise TypeError(f"{day!r} is a datetime; pass the date it belongs to")
+    return F.lit(day.isoformat()).cast("date")

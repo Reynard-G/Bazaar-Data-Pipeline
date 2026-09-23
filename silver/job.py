@@ -33,7 +33,6 @@ def build_silver(
     bronze_path: str,
     items_path: str,
     output_root: str,
-    ingested_at: datetime,
     day: date,
 ) -> dict[str, int]:
     """Build every silver table and return the row count written to each.
@@ -54,7 +53,7 @@ def build_silver(
     write_depth(encode_depth(bronze.snapshots), f"{output_root}/depth")
     write_quotes(encode_quotes(bronze.snapshots), f"{output_root}/quotes")
     write_partitioned(
-        _with_date(encode_snapshots(bronze.documents, ingested_at), "source_timestamp"),
+        _with_date(encode_snapshots(bronze.documents, day), "source_timestamp"),
         f"{output_root}/snapshots",
         ["dt"],
         sort_by=["source_timestamp"],
@@ -71,18 +70,16 @@ def build_silver(
     # the distinct set is the same one the exploded frame would give.
     traded = quotes.select("product_id").distinct()
     dimension = build_product_dimension(
-        traded, read_items(spark, items_path, through=day), ingested_at
+        traded, read_items(spark, items_path, through=day), day
     )
 
     # Everything anomalous in the books is recorded rather than dropped, and the gold layer
     # excludes it deliberately. A product absent from the catalogue is not an anomaly: the
     # dimension carries it as is_bazaar_native.
-    exceptions = check_quotes(quotes, ingested_at).unionByName(
-        check_level_order(quotes, ingested_at)
-    )
+    exceptions = check_quotes(quotes, day).unionByName(check_level_order(quotes, day))
 
     write_partitioned(
-        _with_date(exceptions, "detected_at"),
+        _for_day(exceptions, day),
         f"{output_root}/exceptions",
         ["dt"],
         sort_by=["product_id"],
@@ -103,7 +100,7 @@ def build_silver(
         "quotes": quotes.count(),
         "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
         "dim_products": _day_of(spark, f"{output_root}/dim_products", day).count(),
-        "exceptions": _count_day(spark, f"{output_root}/exceptions", ingested_at.date()),
+        "exceptions": _count_day(spark, f"{output_root}/exceptions", day),
         "rejects": _count_day(spark, f"{output_root}/rejects", day),
     }
     # Counted off the written partitions before this point: counting the frames instead
@@ -167,16 +164,16 @@ class RunPlan(NamedTuple):
     bronze_path: str
     items_path: str
     output_root: str
-    ingested_at: datetime
     day: date
 
 
 def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPlan:
-    """Resolve one day's paths and its logical timestamp.
+    """Resolve one day's paths and the day itself.
 
-    ingested_at is derived from the requested date rather than read from the clock, so a
-    rerun of an old day stamps the same value it stamped the first time. Without that, every
-    reprocess would rewrite ingested_at and the exit criterion would be unmeetable.
+    The day comes from the requested date rather than the clock, and everything the batch
+    stamps on its rows derives from it, so a rerun of an old day stamps what it stamped the
+    first time. Without that, every reprocess would differ and the exit criterion would be
+    unmeetable.
     """
     parser = argparse.ArgumentParser(prog="silver", description="Build silver from bronze for one day.")
     parser.add_argument(
@@ -189,14 +186,13 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
     # A scheduled run fires early on day N+1 and must build day N. Defaulting to today would
     # build a day still in progress and then never revisit it.
     requested = arguments.date or str((today or datetime.now(timezone.utc).date()) - timedelta(days=1))
-    day = datetime.strptime(requested, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+    day = datetime.strptime(requested, "%Y-%m-%d").date()
     lake = arguments.lake.rstrip("/")
     return RunPlan(
         bronze_path=f"{lake}/bronze/bazaar/dt={requested}",
         items_path=f"{lake}/bronze/items",
         output_root=f"{lake}/silver",
-        ingested_at=day,
-        day=day.date(),
+        day=day,
     )
 
 
@@ -224,7 +220,6 @@ def main(argv: list[str] | None = None) -> int:
             plan.bronze_path,
             plan.items_path,
             plan.output_root,
-            plan.ingested_at,
             plan.day,
         )
     finally:
@@ -235,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "severity": "INFO",
                 "message": "silver build complete",
-                "date": plan.ingested_at.strftime("%Y-%m-%d"),
+                "date": plan.day.isoformat(),
                 "elapsed_seconds": round(time.monotonic() - started, 1),
                 **counts,
             }

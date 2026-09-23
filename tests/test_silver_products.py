@@ -7,6 +7,8 @@ books, shards, faction tokens and essences. They must survive the join, not be d
 import gzip
 import json
 
+from pyspark.sql import functions as F
+
 from tests.builders import write_items
 
 from silver.products import build_product_dimension, read_items
@@ -15,7 +17,7 @@ from datetime import date, datetime, timezone
 
 CATALOG_MS = 1789686143064
 CATALOG_DAY = date(2026, 9, 17)  # the day CATALOG_MS falls on, and the usual bound here
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
+BATCH_DATE = date(2026, 9, 19)
 
 
 def test_the_items_catalog_becomes_one_row_per_item(spark, tmp_path):
@@ -45,7 +47,7 @@ def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spa
     catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
 
     dimension = build_product_dimension(
-        traded(spark, "DIAMOND", "ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"), catalog, detected_at=BATCH_AT
+        traded(spark, "DIAMOND", "ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"), catalog, batch_date=BATCH_DATE
     )
 
     rows = {r.product_id: r for r in dimension.collect()}
@@ -56,6 +58,24 @@ def test_a_traded_product_missing_from_the_catalog_survives_as_bazaar_native(spa
     native = rows["ENCHANTMENT_ULTIMATE_ONE_FOR_ALL_1"]
     assert native.is_bazaar_native is True
     assert native.item_name is None
+
+
+def test_a_bazaar_native_product_is_valid_from_the_start_of_the_day_built(
+    spark, tmp_path, host_off_utc
+):
+    """With no catalogue version to open it, the row opens where the day being built does.
+
+    The day becomes an instant here, so it has to be midnight UTC on any host: a naive
+    midnight converts through the process zone and would open the row hours late. The
+    epoch value is compared so nothing converts back.
+    """
+    write_items(tmp_path, [{"id": "DIAMOND", "name": "Diamond"}], CATALOG_MS)
+    catalog = read_items(spark, str(tmp_path), CATALOG_DAY)
+
+    dimension = build_product_dimension(traded(spark, "SHARD_KUUDRA"), catalog, batch_date=BATCH_DATE)
+
+    row = dimension.select(F.unix_micros("valid_from").alias("micros")).first()
+    assert row.micros == int(datetime(2026, 9, 19, tzinfo=timezone.utc).timestamp()) * 1_000_000
 
 
 def version_at(ms: int) -> datetime:
@@ -75,7 +95,7 @@ def test_the_dimension_versions_attributes_only_when_they_change(spark, tmp_path
 
     # Bounded past the third version, so all three are in scope for the day being built.
     catalog = read_items(spark, str(tmp_path), version_at(third).date())
-    dimension = build_product_dimension(traded(spark, "DIAMOND"), catalog, BATCH_AT)
+    dimension = build_product_dimension(traded(spark, "DIAMOND"), catalog, BATCH_DATE)
     rows = sorted(dimension.collect(), key=lambda r: r.valid_from)
 
     assert [(r.tier, r.valid_from, r.valid_to, r.is_current) for r in rows] == [

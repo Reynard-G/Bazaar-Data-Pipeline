@@ -10,7 +10,6 @@ from silver.job import TABLES, _day_of, build_silver, plan_run
 BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
 CATALOG_MS = BASE_MS - 86_400_000
-BATCH_AT = datetime(2026, 9, 19, 3, 0, 0, tzinfo=timezone.utc)
 DAY = date(2026, 9, 18)
 
 
@@ -48,10 +47,10 @@ def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
     bronze, items = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    first_counts = build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    first_counts = build_silver(spark, bronze, items, output, day=DAY)
     first_contents = contents(spark, output)
 
-    second_counts = build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    second_counts = build_silver(spark, bronze, items, output, day=DAY)
     second_contents = contents(spark, output)
 
     assert first_counts == second_counts
@@ -62,15 +61,15 @@ def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
     assert first_counts["rejects"] == 1
 
 
-def test_the_cli_derives_paths_and_a_deterministic_timestamp_from_the_date():
-    # ingested_at comes from the requested date, never the clock, so a rerun of an old day
-    # stamps the same value it stamped the first time.
+def test_the_cli_derives_paths_and_the_day_from_the_date():
+    # The day comes from the requested date, never the clock, so a rerun of an old day
+    # stamps the same batch_date it stamped the first time.
     plan = plan_run(["--date", "2026-09-19", "--lake", "gs://bucket"])
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.items_path == "gs://bucket/bronze/items"
     assert plan.output_root == "gs://bucket/silver"
-    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0, tzinfo=timezone.utc)
+    assert plan.day == date(2026, 9, 19)
 
 
 def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day():
@@ -79,7 +78,7 @@ def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day
     plan = plan_run(["--lake", "gs://bucket"], today=date(2026, 9, 20))
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
-    assert plan.ingested_at == datetime(2026, 9, 19, 0, 0, 0, tzinfo=timezone.utc)
+    assert plan.day == date(2026, 9, 19)
 
 
 def a_second_day_of_bronze(root):
@@ -110,10 +109,10 @@ def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_pat
     """
     output = str(tmp_path / "silver")
     first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, BATCH_AT, day=date(2026, 9, 18))
+    build_silver(spark, first_bronze, items, output, day=date(2026, 9, 18))
 
     second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+    counts = build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
 
     second_day = spark.read.parquet(f"{output}/quotes").filter("dt = '2026-09-19'")
     assert counts["quotes"] == second_day.count()
@@ -153,7 +152,7 @@ def test_the_staged_parse_is_removed_once_the_day_is_built(spark, tmp_path):
     bronze, items = a_day_of_bronze(tmp_path)
     output = tmp_path / "silver"
 
-    counts = build_silver(spark, bronze, items, str(output), BATCH_AT, day=DAY)
+    counts = build_silver(spark, bronze, items, str(output), day=DAY)
 
     assert counts["rejects"] == 1
     assert not (output / "_staging" / f"dt={DAY}").exists()
@@ -168,10 +167,10 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
     """
     output = str(tmp_path / "silver")
     first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, first_bronze, items, output, day=DAY)
 
     second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+    counts = build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
 
     assert counts["rejects"] == 0
     kept = spark.read.parquet(f"{output}/rejects").collect()
@@ -202,7 +201,7 @@ def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_pa
     """
     bronze, items = a_clean_day_of_bronze(tmp_path)
 
-    counts = build_silver(spark, bronze, items, str(tmp_path / "silver"), BATCH_AT, day=DAY)
+    counts = build_silver(spark, bronze, items, str(tmp_path / "silver"), day=DAY)
 
     assert counts["exceptions"] == 0
 
@@ -219,9 +218,9 @@ def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_excep
     bronze, items = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, bronze, items, output, day=DAY)
 
-    exceptions = _day_of(spark, f"{output}/exceptions", BATCH_AT.date()).collect()
+    exceptions = _day_of(spark, f"{output}/exceptions", DAY).collect()
     assert {(row.product_id, row.exception_type) for row in exceptions} == {
         ("SHARD_KUUDRA", "ZERO_VOLUME")
     }
@@ -230,6 +229,23 @@ def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_excep
         "DIAMOND": False,
         "SHARD_KUUDRA": True,
     }
+
+
+def test_snapshots_and_exceptions_carry_the_day_built_as_batch_date(spark, tmp_path):
+    """The day a batch built, stored in the rows as well as in each partition's name.
+
+    It was a midnight timestamp named ingested_at and detected_at, which read as an event
+    time: a 23:59 snapshot claimed to be ingested at 00:00 the same day. Exceptions were
+    partitioned by it rather than by the day built, so the two could disagree.
+    """
+    bronze, items = a_day_of_bronze(tmp_path)
+    output = str(tmp_path / "silver")
+
+    build_silver(spark, bronze, items, output, day=DAY)
+
+    for table in ("snapshots", "exceptions"):
+        rows = _day_of(spark, f"{output}/{table}", DAY).collect()
+        assert rows and {row.batch_date for row in rows} == {DAY}, table
 
 
 def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path):
@@ -241,11 +257,11 @@ def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path
     """
     output = str(tmp_path / "silver")
     first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, first_bronze, items, output, day=DAY)
     second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    build_silver(spark, second_bronze, items, output, BATCH_AT, day=date(2026, 9, 19))
+    build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
 
-    build_silver(spark, first_bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, first_bronze, items, output, day=DAY)
 
     dimension = spark.read.parquet(f"{output}/dim_products")
     assert "ENCHANTED_DIAMOND" in {row.product_id for row in dimension.collect()}
@@ -260,14 +276,14 @@ def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(spark, tmp_pa
     """
     output = str(tmp_path / "silver")
     bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, bronze, items, output, day=DAY)
     original = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
 
     # The catalogue gains a version two days after the day being rebuilt.
     write_items(tmp_path / "items", [
         {"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}
     ], BASE_MS + 2 * 86_400_000)
-    build_silver(spark, bronze, items, output, BATCH_AT, day=DAY)
+    build_silver(spark, bronze, items, output, day=DAY)
 
     rebuilt = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
     assert rebuilt == original

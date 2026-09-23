@@ -50,7 +50,7 @@ def read_items(spark: SparkSession, path: str, through: date) -> DataFrame:
 
 
 def build_product_dimension(
-    traded_products: DataFrame, catalog: DataFrame, detected_at: datetime
+    traded_products: DataFrame, catalog: DataFrame, batch_date: date
 ) -> DataFrame:
     """Attach catalogue attributes to every traded product.
 
@@ -61,9 +61,9 @@ def build_product_dimension(
     the condition never changes, so it is a property of the product and not a daily
     exception.
 
-    detected_at is the batch's logical timestamp rather than the wall clock, so reprocessing
-    a past batch reproduces the same valid_from for bazaar-native products instead of
-    restamping them with today.
+    batch_date is the day being built rather than the wall clock, so reprocessing a past
+    day reproduces the same valid_from for bazaar-native products, the start of that day,
+    instead of restamping them with today.
     """
     history = Window.partitionBy("product_id").orderBy("source_timestamp")
     attributes = F.struct("item_name", "category", "tier", "npc_sell_price")
@@ -87,12 +87,13 @@ def build_product_dimension(
         )
     )
 
+    day_start = datetime.combine(batch_date, time(), timezone.utc)
     joined = traded_products.join(versioned, on="product_id", how="left")
     return (
         joined.withColumn("is_bazaar_native", F.col("in_catalog").isNull())
-        # A product with no catalogue entry has no observed version, so this batch's logical
-        # timestamp is the earliest moment we can honestly say we saw it traded and unlisted.
-        .withColumn("valid_from", F.coalesce("valid_from", timestamp_literal(detected_at)))
+        # A product with no catalogue entry has no observed version, so the start of the day
+        # being built is the earliest moment we can honestly say we saw it traded and unlisted.
+        .withColumn("valid_from", F.coalesce("valid_from", timestamp_literal(day_start)))
         .withColumn("is_current", F.col("valid_to").isNull())
         .drop("in_catalog")
     )

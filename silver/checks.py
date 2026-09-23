@@ -8,12 +8,12 @@ flagged, for the gold layer to exclude deliberately.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 
 from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 
-from silver.timestamps import timestamp_literal
+from silver.timestamps import date_literal
 
 LEVEL_ORDER = "LEVEL_ORDER"
 CROSSED_BOOK = "CROSSED_BOOK"
@@ -21,11 +21,11 @@ ZERO_VOLUME = "ZERO_VOLUME"
 
 
 def _as_exceptions(
-    frame: DataFrame, exception_type: str, detected_at: datetime, details: Column
+    frame: DataFrame, exception_type: str, batch_date: date, details: Column
 ) -> DataFrame:
     return frame.select(
         "product_id",
-        timestamp_literal(detected_at).alias("detected_at"),
+        date_literal(batch_date).alias("batch_date"),
         F.lit(exception_type).alias("exception_type"),
         details.alias("details_json"),
     ).distinct()
@@ -36,7 +36,7 @@ def _as_exceptions(
 UNORDERED_SIDES = (("SELL", "sell_levels_unordered_at"), ("BUY", "buy_levels_unordered_at"))
 
 
-def check_level_order(quotes: DataFrame, detected_at: datetime) -> DataFrame:
+def check_level_order(quotes: DataFrame, batch_date: date) -> DataFrame:
     """Books whose levels stop running the right way, summarised per product and side.
 
     encode_quotes decides this per row while the book is still an array, so this reads two
@@ -67,7 +67,7 @@ def check_level_order(quotes: DataFrame, detected_at: datetime) -> DataFrame:
         )
         .select(
             "product_id",
-            timestamp_literal(detected_at).alias("detected_at"),
+            date_literal(batch_date).alias("batch_date"),
             F.lit(LEVEL_ORDER).alias("exception_type"),
             F.to_json(
                 F.struct(
@@ -78,12 +78,12 @@ def check_level_order(quotes: DataFrame, detected_at: datetime) -> DataFrame:
     )
 
 
-def check_quotes(quotes: DataFrame, detected_at: datetime) -> DataFrame:
+def check_quotes(quotes: DataFrame, batch_date: date) -> DataFrame:
     """Quote-level anomalies: a crossed book, and a product with no orders at all."""
     crossed = _as_exceptions(
         quotes.filter("is_crossed"),
         CROSSED_BOOK,
-        detected_at,
+        batch_date,
         F.to_json(F.struct("source_timestamp", "best_sell_price", "best_buy_price")),
     )
     # Both sides empty, not one. A single empty side is ordinary for a thin product, and
@@ -102,7 +102,7 @@ def check_quotes(quotes: DataFrame, detected_at: datetime) -> DataFrame:
         )
         .select(
             "product_id",
-            timestamp_literal(detected_at).alias("detected_at"),
+            date_literal(batch_date).alias("batch_date"),
             F.lit(ZERO_VOLUME).alias("exception_type"),
             F.to_json(F.struct("snapshots_untraded", "first_seen", "last_seen")).alias(
                 "details_json"
