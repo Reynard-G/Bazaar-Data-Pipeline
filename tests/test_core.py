@@ -230,6 +230,42 @@ def test_http_server_health_and_collect(tmp_path):
         server.shutdown()
 
 
+def test_a_collect_that_raises_answers_500_rather_than_dropping_the_connection(tmp_path):
+    """An unexpected failure has to come back as a response, not as a closed socket.
+
+    collect_once wraps every call it makes, so reaching here at all means a defect rather
+    than a bad day at Hypixel. Unhandled, it escapes into the server, which closes the
+    connection without answering: Cloud Tasks sees a reset rather than a status, and the
+    only account of what happened is a stack trace on stderr. The same handling /enqueue
+    already has turns that into a failure with a reason attached. The run still writes no
+    fetch-log record, because that is collect_once's to write and it never returned.
+    """
+    import threading
+    import urllib.error
+    import urllib.request
+    from collector.__main__ import CollectorHandler, CollectorHTTPServer
+
+    fetcher = FakeFetcher(RuntimeError("boom"))
+    server = CollectorHTTPServer(
+        ("127.0.0.1", 0), CollectorHandler, fetcher, LocalSink(tmp_path), default_source="bazaar"
+    )
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    try:
+        request = urllib.request.Request(f"http://127.0.0.1:{port}/collect", method="POST")
+        with pytest.raises(urllib.error.HTTPError) as failure:
+            urllib.request.urlopen(request)
+
+        assert failure.value.code == 500
+        body = json.loads(failure.value.read().decode())
+        assert body["source"] == "bazaar"
+        assert "boom" in body["error"]
+    finally:
+        server.shutdown()
+
+
 def test_http_fetcher_retries_on_503_and_succeeds():
     import threading
     from http.server import HTTPServer, BaseHTTPRequestHandler

@@ -8,7 +8,7 @@ container only wakes for the fetch itself.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 DEFAULT_OFFSETS = (0, 20, 40)
 DEFAULT_LOOKAHEAD_MINUTES = 1
@@ -43,7 +43,6 @@ class TaskFanout:
 
         Returns the distinct offsets that were newly enqueued.
         """
-        from datetime import timezone
         from google.api_core.exceptions import AlreadyExists
         from google.cloud import tasks_v2
 

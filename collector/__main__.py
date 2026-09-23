@@ -13,7 +13,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from collector.core import OK_OUTCOMES, collect_once, utc_now
-from collector.fanout import DEFAULT_OFFSETS, TaskFanout, parse_offsets
+from collector.fanout import (
+    DEFAULT_LOOKAHEAD_MINUTES,
+    DEFAULT_OFFSETS,
+    DEFAULT_PHASE_SECONDS,
+    TaskFanout,
+    parse_offsets,
+)
 from collector.fetch import Fetcher, HttpFetcher
 from collector.sinks import GcsSink, LocalSink, Sink
 from collector.sources import SOURCES
@@ -74,7 +80,14 @@ class CollectorHandler(BaseHTTPRequestHandler):
         if source_name is None:
             return
 
-        record = collect_once(SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink)
+        try:
+            record = collect_once(
+                SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink
+            )
+        except Exception as exc:  # a defect, not a bad day: answer with it rather than dropping the socket
+            self._send_json(500, {"source": source_name, "error": repr(exc)})
+            return
+
         status_code = 200 if record.outcome in OK_OUTCOMES else 500
         self._send_json(
             status_code,
@@ -147,8 +160,10 @@ def make_fanout() -> TaskFanout | None:
         collect_url=os.environ["COLLECT_URL"],
         oidc_email=os.environ["TASKS_OIDC_SA"],
         offsets_seconds=parse_offsets(raw_offsets) if raw_offsets else DEFAULT_OFFSETS,
-        lookahead_minutes=int(lookahead_env) if lookahead_env and lookahead_env.isdigit() else 1,
-        phase_seconds=int(phase_env) if phase_env and phase_env.isdigit() else 4,
+        lookahead_minutes=(
+            int(lookahead_env) if lookahead_env and lookahead_env.isdigit() else DEFAULT_LOOKAHEAD_MINUTES
+        ),
+        phase_seconds=int(phase_env) if phase_env and phase_env.isdigit() else DEFAULT_PHASE_SECONDS,
     )
 
 
