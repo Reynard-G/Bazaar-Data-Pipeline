@@ -8,7 +8,7 @@ import pytest
 
 from tests.servers import request, running
 
-from collector.__main__ import CollectorHandler, CollectorHTTPServer, main
+from collector.__main__ import CollectorHandler, CollectorHTTPServer, main, make_fanout
 from collector.core import FetchRecord, Outcome, collect_once, emit_json
 from collector.fetch import FetchError, FetchResult, HttpFetcher
 from collector.sinks import LocalSink
@@ -192,6 +192,16 @@ def test_cli_refuses_to_run_without_user_agent(monkeypatch):
     with pytest.raises(SystemExit) as exit_info:
         main(["--sink", "local"])
     assert exit_info.value.code == 2
+
+
+def test_a_malformed_fanout_setting_stops_startup_rather_than_falling_back(monkeypatch):
+    # A malformed value used to fall back to the default without a word.
+    for name in ("TASKS_QUEUE", "TASKS_PROJECT", "TASKS_LOCATION", "TASKS_OIDC_SA", "COLLECT_URL"):
+        monkeypatch.setenv(name, "set")
+    monkeypatch.setenv("FANOUT_PHASE_SECONDS", "8s")
+
+    with pytest.raises(ValueError, match="FANOUT_PHASE_SECONDS"):
+        make_fanout()
 
 
 def test_http_server_health_and_collect(tmp_path):

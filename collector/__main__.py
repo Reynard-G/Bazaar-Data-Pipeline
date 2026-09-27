@@ -148,8 +148,6 @@ def make_fanout() -> TaskFanout | None:
     if missing:
         raise ValueError(f"TASKS_QUEUE is set but {', '.join(missing)} {'are' if len(missing) > 1 else 'is'} not")
     raw_offsets = os.environ.get("FANOUT_OFFSETS")
-    lookahead_env = os.environ.get("FANOUT_LOOKAHEAD_MINUTES")
-    phase_env = os.environ.get("FANOUT_PHASE_SECONDS")
     return TaskFanout(
         project=os.environ["TASKS_PROJECT"],
         location=os.environ["TASKS_LOCATION"],
@@ -157,11 +155,20 @@ def make_fanout() -> TaskFanout | None:
         collect_url=os.environ["COLLECT_URL"],
         oidc_email=os.environ["TASKS_OIDC_SA"],
         offsets_seconds=parse_offsets(raw_offsets) if raw_offsets else DEFAULT_OFFSETS,
-        lookahead_minutes=(
-            int(lookahead_env) if lookahead_env and lookahead_env.isdigit() else DEFAULT_LOOKAHEAD_MINUTES
-        ),
-        phase_seconds=int(phase_env) if phase_env and phase_env.isdigit() else DEFAULT_PHASE_SECONDS,
+        lookahead_minutes=_whole_number("FANOUT_LOOKAHEAD_MINUTES", DEFAULT_LOOKAHEAD_MINUTES),
+        phase_seconds=_whole_number("FANOUT_PHASE_SECONDS", DEFAULT_PHASE_SECONDS),
     )
+
+
+def _whole_number(name: str, default: int) -> int:
+    """An unset variable takes the default. A malformed one stops startup rather than
+    quietly falling back to it."""
+    raw = os.environ.get(name)
+    if not raw:
+        return default
+    if not raw.isdigit():
+        raise ValueError(f"{name} must be a whole number: {raw!r}")
+    return int(raw)
 
 
 def main(argv: list[str] | None = None) -> int:

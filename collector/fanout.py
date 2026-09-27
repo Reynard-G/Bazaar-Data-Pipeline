@@ -12,7 +12,9 @@ from datetime import datetime, timedelta, timezone
 
 DEFAULT_OFFSETS = (0, 20, 40)
 DEFAULT_LOOKAHEAD_MINUTES = 1
-DEFAULT_PHASE_SECONDS = 4
+# Seconds past each offset that lookahead tasks fire. Fetching too soon after Hypixel
+# publishes can return the previous book: at 4, about 0.8% of fetches did.
+DEFAULT_PHASE_SECONDS = 8
 
 
 class TaskFanout:
