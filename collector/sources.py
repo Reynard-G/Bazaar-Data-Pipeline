@@ -16,4 +16,7 @@ class Source:
 SOURCES: dict[str, Source] = {
     "bazaar": Source("bazaar", "https://api.hypixel.net/v2/skyblock/bazaar", "products"),
     "items": Source("items", "https://api.hypixel.net/v2/resources/skyblock/items", "items"),
+    # Derpy quadruples Bazaar tax when elected, and Hypixel serves only the current mayor, so a
+    # day not fetched is lost. There is no list to count: mayor has to be present and non-empty.
+    "election": Source("election", "https://api.hypixel.net/v2/resources/skyblock/election", "mayor"),
 }

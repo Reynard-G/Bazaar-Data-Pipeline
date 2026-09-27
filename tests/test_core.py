@@ -179,6 +179,31 @@ def test_items_source_uses_its_own_prefix_and_count_field(tmp_path):
     assert record.object_key.startswith("bronze/items/dt=2026-09-16/")
 
 
+def election_body(**overrides) -> bytes:
+    doc = {
+        "success": True,
+        "lastUpdated": LAST_UPDATED,
+        "mayor": {"key": "economist", "name": "Diaz", "perks": [{"name": "Volume Trading"}]},
+        "current": {"year": 516, "candidates": [{"key": "fishing", "name": "Marina"}]},
+    }
+    doc.update(overrides)
+    return json.dumps(doc).encode()
+
+
+def test_election_source_uses_its_own_prefix(tmp_path):
+    record = collect(tmp_path, response(election_body()), source=SOURCES["election"])
+
+    assert record.outcome == "stored"
+    assert record.object_key.startswith("bronze/election/dt=2026-09-16/")
+
+
+def test_an_election_payload_without_a_mayor_is_quarantined(tmp_path):
+    record = collect(tmp_path, response(election_body(mayor={})), source=SOURCES["election"])
+
+    assert record.outcome == "quarantined"
+    assert "mayor" in record.error
+
+
 def test_structured_log_line_carries_severity(capsys):
     emit_json(FetchRecord("bazaar", "abc123", FETCHED_AT, Outcome.QUARANTINED, error="success flag is not true"))
     line = json.loads(capsys.readouterr().out)
