@@ -13,17 +13,33 @@ import sys
 import uuid
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from enum import StrEnum
 from typing import Callable
 
 from collector.fetch import Fetcher, FetchError
 from collector.sinks import Sink
 from collector.sources import Source
 
-# Outcomes where the collector did its job. Everything else exits non-zero, so the
-# Cloud Run execution is marked failed and shows up in monitoring.
-OK_OUTCOMES = frozenset({"stored", "duplicate", "quarantined"})
 
-_SEVERITY = {"stored": "INFO", "duplicate": "INFO", "quarantined": "WARNING"}
+class Outcome(StrEnum):
+    STORED = "stored"
+    DUPLICATE = "duplicate"
+    QUARANTINED = "quarantined"
+    HTTP_ERROR = "http_error"
+    NETWORK_ERROR = "network_error"
+    SINK_ERROR = "sink_error"
+
+    @property
+    def ok(self) -> bool:
+        """The collector did its job. Anything else answers 500, or exits non-zero from the
+        CLI, so the failure shows up in monitoring."""
+        return self in (Outcome.STORED, Outcome.DUPLICATE, Outcome.QUARANTINED)
+
+    @property
+    def severity(self) -> str:
+        if self is Outcome.QUARANTINED:
+            return "WARNING"
+        return "INFO" if self.ok else "ERROR"
 
 
 @dataclass(frozen=True)
@@ -31,7 +47,7 @@ class FetchRecord:
     source: str
     run_id: str
     fetched_at: str  # ISO-8601 UTC: when the response (or the error) came back
-    outcome: str  # stored | duplicate | quarantined | http_error | network_error | sink_error
+    outcome: Outcome
     http_status: int | None = None
     latency_ms: int | None = None
     payload_bytes: int | None = None
@@ -92,7 +108,7 @@ def parse_envelope(body: bytes, count_field: str) -> tuple[int, int]:
 def emit_json(record: FetchRecord) -> None:
     """One structured line per run. Cloud Logging reads `severity` and `message` automatically."""
     payload = asdict(record)
-    payload["severity"] = _SEVERITY.get(record.outcome, "ERROR")
+    payload["severity"] = record.outcome.severity
     payload["message"] = f"{record.source}: {record.outcome}"
     print(json.dumps(payload, separators=(",", ":")), file=sys.stdout, flush=True)
 
@@ -111,7 +127,9 @@ def collect_once(
         result = fetcher.get(source.url)
     except FetchError as exc:
         fetched_at = now()
-        record = FetchRecord(source.name, run_id, fetched_at.isoformat(), "network_error", error=str(exc))
+        record = FetchRecord(
+            source.name, run_id, fetched_at.isoformat(), Outcome.NETWORK_ERROR, error=str(exc)
+        )
         return _finish(record, fetched_at, log_sink, emit)
 
     fetched_at = now()
@@ -127,7 +145,7 @@ def collect_once(
     )
 
     if result.status != 200:
-        record = FetchRecord(**base, outcome="http_error", error=_snippet(result.body))
+        record = FetchRecord(**base, outcome=Outcome.HTTP_ERROR, error=_snippet(result.body))
         return _finish(record, fetched_at, log_sink, emit)
 
     # Store the exact bytes Hypixel sent, never re-serialized JSON. mtime=0 makes
@@ -139,11 +157,11 @@ def collect_once(
     except ValueError as exc:
         # Bad payloads are kept for inspection but never enter bronze.
         key = quarantine_key(source.name, fetched_at, run_id)
-        outcome, error = "quarantined", str(exc)
+        outcome, error = Outcome.QUARANTINED, str(exc)
         try:
             sink.write_if_absent(key, compressed, "application/gzip")
         except Exception as sink_exc:  # run boundary: record the failure instead of crashing
-            outcome, error = "sink_error", f"{error}; quarantine write failed: {sink_exc!r}"
+            outcome, error = Outcome.SINK_ERROR, f"{error}; quarantine write failed: {sink_exc!r}"
         record = FetchRecord(**base, outcome=outcome, object_key=key, error=error)
         return _finish(record, fetched_at, log_sink, emit)
 
@@ -157,10 +175,11 @@ def collect_once(
     try:
         created = sink.write_if_absent(key, compressed, "application/gzip")
     except Exception as exc:  # run boundary: record the failure instead of crashing
-        record = FetchRecord(**base, **snapshot, outcome="sink_error", error=repr(exc))
+        record = FetchRecord(**base, **snapshot, outcome=Outcome.SINK_ERROR, error=repr(exc))
         return _finish(record, fetched_at, log_sink, emit)
 
-    record = FetchRecord(**base, **snapshot, outcome="stored" if created else "duplicate")
+    outcome = Outcome.STORED if created else Outcome.DUPLICATE
+    record = FetchRecord(**base, **snapshot, outcome=outcome)
     return _finish(record, fetched_at, log_sink, emit)
 
 
@@ -185,7 +204,8 @@ def _finish(
             )
         except Exception as exc:  # the stdout line below still captures the run
             note = f"fetch log write failed: {exc!r}"
-            record = replace(record, outcome="sink_error", error=f"{record.error}; {note}" if record.error else note)
+            error = f"{record.error}; {note}" if record.error else note
+            record = replace(record, outcome=Outcome.SINK_ERROR, error=error)
     emit(record)
     return record
 

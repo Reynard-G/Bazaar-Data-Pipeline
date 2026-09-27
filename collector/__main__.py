@@ -12,7 +12,7 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from collector.core import OK_OUTCOMES, collect_once, utc_now
+from collector.core import collect_once, utc_now
 from collector.fanout import (
     DEFAULT_LOOKAHEAD_MINUTES,
     DEFAULT_OFFSETS,
@@ -88,7 +88,7 @@ class CollectorHandler(BaseHTTPRequestHandler):
             self._send_json(500, {"source": source_name, "error": repr(exc)})
             return
 
-        status_code = 200 if record.outcome in OK_OUTCOMES else 500
+        status_code = 200 if record.outcome.ok else 500
         self._send_json(
             status_code,
             {
@@ -123,9 +123,6 @@ class CollectorHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
-
-    def log_message(self, format: str, *args: object) -> None:
-        sys.stderr.write(f"{self.address_string()} - - [{self.log_date_time_string()}] {format % args}\n")
 
 
 def make_sink(sink_type: str, bucket: str | None, local_root: str) -> Sink:
@@ -217,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     record = collect_once(SOURCES[args.source], fetcher, sink, log_sink)
-    return 0 if record.outcome in OK_OUTCOMES else 1
+    return 0 if record.outcome.ok else 1
 
 
 if __name__ == "__main__":

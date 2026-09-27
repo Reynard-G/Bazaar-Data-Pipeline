@@ -1,13 +1,16 @@
 import gzip
 import json
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
 
-from collector.__main__ import main
-from collector.core import OK_OUTCOMES, FetchRecord, collect_once, emit_json
-from collector.fetch import FetchError, FetchResult
+from tests.servers import request, running
+
+from collector.__main__ import CollectorHandler, CollectorHTTPServer, main
+from collector.core import FetchRecord, Outcome, collect_once, emit_json
+from collector.fetch import FetchError, FetchResult, HttpFetcher
 from collector.sinks import LocalSink
 from collector.sources import SOURCES
 
@@ -53,25 +56,18 @@ def response(body: bytes, status: int = 200) -> FetchResult:
     return FetchResult(status=status, body=body, cache_control="public, max-age=60", latency_ms=37)
 
 
-def collect(root: Path, fake, at: str = FETCHED_AT, source=BAZAAR, sink=None) -> FetchRecord:
+def collect(
+    root: Path, fake, at: str = FETCHED_AT, source=BAZAAR, sink=None, write_log=True
+) -> FetchRecord:
+    """One run against a fake fetcher. write_log=False matches the cloud, where the fetch
+    log goes only to stdout."""
     resolved = sink or LocalSink(root)
     return collect_once(
         source,
         FakeFetcher(fake),
         resolved,
-        log_sink=resolved,
+        log_sink=resolved if write_log else None,
         now=lambda: datetime.fromisoformat(at),
-        emit=lambda record: None,
-    )
-
-
-def collect_without_log_sink(fake, sink) -> FetchRecord:
-    return collect_once(
-        BAZAAR,
-        FakeFetcher(fake),
-        sink,
-        log_sink=None,
-        now=lambda: datetime.fromisoformat(FETCHED_AT),
         emit=lambda record: None,
     )
 
@@ -149,7 +145,7 @@ def test_network_error_is_logged_and_fails_the_run(tmp_path):
     record = collect(tmp_path, FetchError("ConnectTimeout: timed out"))
 
     assert record.outcome == "network_error"
-    assert record.outcome not in OK_OUTCOMES
+    assert not record.outcome.ok
 
 
 def test_sink_failure_fails_the_run():
@@ -184,7 +180,7 @@ def test_items_source_uses_its_own_prefix_and_count_field(tmp_path):
 
 
 def test_structured_log_line_carries_severity(capsys):
-    emit_json(FetchRecord("bazaar", "abc123", FETCHED_AT, "quarantined", error="success flag is not true"))
+    emit_json(FetchRecord("bazaar", "abc123", FETCHED_AT, Outcome.QUARANTINED, error="success flag is not true"))
     line = json.loads(capsys.readouterr().out)
 
     assert line["severity"] == "WARNING"
@@ -199,35 +195,18 @@ def test_cli_refuses_to_run_without_user_agent(monkeypatch):
 
 
 def test_http_server_health_and_collect(tmp_path):
-    import threading
-    import urllib.request
-    from collector.__main__ import CollectorHandler, CollectorHTTPServer
-
     fetcher = FakeFetcher(response(bazaar_body()))
-    sink = LocalSink(tmp_path)
-    server = CollectorHTTPServer(("127.0.0.1", 0), CollectorHandler, fetcher, sink, default_source="bazaar")
-    port = server.server_address[1]
+    server = CollectorHTTPServer(("127.0.0.1", 0), CollectorHandler, fetcher, LocalSink(tmp_path))
 
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    with running(server) as port:
+        health = request(port, "GET", "/healthz")
+        status, body = request(port, "POST", "/collect")
 
-    try:
-        # Health check
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz") as res:
-            assert res.status == 200
-            data = json.loads(res.read().decode())
-            assert data["status"] == "ok"
-
-        # Trigger collection via POST
-        req = urllib.request.Request(f"http://127.0.0.1:{port}/collect", method="POST")
-        with urllib.request.urlopen(req) as res:
-            assert res.status == 200
-            data = json.loads(res.read().decode())
-            assert data["outcome"] == "stored"
-            assert data["source"] == "bazaar"
-            assert "object_key" in data
-    finally:
-        server.shutdown()
+    assert health == (200, {"status": "ok"})
+    assert status == 200
+    assert body["outcome"] == "stored"
+    assert body["source"] == "bazaar"
+    assert "object_key" in body
 
 
 def test_a_collect_that_raises_answers_500_rather_than_dropping_the_connection(tmp_path):
@@ -240,110 +219,50 @@ def test_a_collect_that_raises_answers_500_rather_than_dropping_the_connection(t
     already has turns that into a failure with a reason attached. The run still writes no
     fetch-log record, because that is collect_once's to write and it never returned.
     """
-    import threading
-    import urllib.error
-    import urllib.request
-    from collector.__main__ import CollectorHandler, CollectorHTTPServer
-
     fetcher = FakeFetcher(RuntimeError("boom"))
-    server = CollectorHTTPServer(
-        ("127.0.0.1", 0), CollectorHandler, fetcher, LocalSink(tmp_path), default_source="bazaar"
-    )
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
+    server = CollectorHTTPServer(("127.0.0.1", 0), CollectorHandler, fetcher, LocalSink(tmp_path))
 
-    try:
-        request = urllib.request.Request(f"http://127.0.0.1:{port}/collect", method="POST")
-        with pytest.raises(urllib.error.HTTPError) as failure:
-            urllib.request.urlopen(request)
+    with running(server) as port:
+        status, body = request(port, "POST", "/collect")
 
-        assert failure.value.code == 500
-        body = json.loads(failure.value.read().decode())
-        assert body["source"] == "bazaar"
-        assert "boom" in body["error"]
-    finally:
-        server.shutdown()
+    assert status == 500
+    assert body["source"] == "bazaar"
+    assert "boom" in body["error"]
 
 
-def test_http_fetcher_retries_on_503_and_succeeds():
-    import threading
-    from http.server import HTTPServer, BaseHTTPRequestHandler
-    from collector.fetch import HttpFetcher
-
+@pytest.mark.parametrize(
+    ("failures", "status", "body"),
+    [(2, 200, b'{"success": true}'), (3, 503, b"Service Unavailable")],
+)
+def test_http_fetcher_retries_a_503_and_returns_the_last_response(failures, status, body):
     attempts = 0
 
     class FlakyHandler(BaseHTTPRequestHandler):
         def do_GET(self):
             nonlocal attempts
             attempts += 1
-            if attempts < 3:
+            if attempts <= failures:
                 self.send_response(503)
-                self.send_header("Content-Type", "text/plain")
                 self.end_headers()
                 self.wfile.write(b"Service Unavailable")
             else:
                 self.send_response(200)
-                self.send_header("Content-Type", "application/json")
                 self.end_headers()
                 self.wfile.write(b'{"success": true}')
 
         def log_message(self, format, *args):
             pass
 
-    server = HTTPServer(("127.0.0.1", 0), FlakyHandler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    try:
+    with running(HTTPServer(("127.0.0.1", 0), FlakyHandler)) as port:
         fetcher = HttpFetcher(user_agent="test-agent", retries=2, backoff_factor=0.0)
         result = fetcher.get(f"http://127.0.0.1:{port}/")
-        assert attempts == 3
-        assert result.status == 200
-        assert result.body == b'{"success": true}'
-    finally:
-        server.shutdown()
 
-
-def test_http_fetcher_exhausts_retries():
-    import threading
-    from http.server import HTTPServer, BaseHTTPRequestHandler
-    from collector.fetch import HttpFetcher
-
-    attempts = 0
-
-    class FailingHandler(BaseHTTPRequestHandler):
-        def do_GET(self):
-            nonlocal attempts
-            attempts += 1
-            self.send_response(503)
-            self.send_header("Content-Type", "text/plain")
-            self.end_headers()
-            self.wfile.write(b"Always Failing")
-
-        def log_message(self, format, *args):
-            pass
-
-    server = HTTPServer(("127.0.0.1", 0), FailingHandler)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-
-    try:
-        fetcher = HttpFetcher(user_agent="test-agent", retries=2, backoff_factor=0.0)
-        result = fetcher.get(f"http://127.0.0.1:{port}/")
-        assert attempts == 3
-        assert result.status == 503
-        assert result.body == b"Always Failing"
-    finally:
-        server.shutdown()
-
-
+    assert attempts == 3
+    assert (result.status, result.body) == (status, body)
 
 
 def test_no_fetch_log_object_is_written_when_logging_is_the_system_of_record(tmp_path):
-    record = collect_without_log_sink(response(bazaar_body()), LocalSink(tmp_path))
+    record = collect(tmp_path, response(bazaar_body()), write_log=False)
 
     assert record.outcome == "stored"
     assert len(files_under(tmp_path, "bronze")) == 1
@@ -351,7 +270,7 @@ def test_no_fetch_log_object_is_written_when_logging_is_the_system_of_record(tmp
 
 
 def test_a_failed_snapshot_write_still_fails_the_run_without_a_log_sink():
-    record = collect_without_log_sink(response(bazaar_body()), BrokenSink())
+    record = collect(Path("unused"), response(bazaar_body()), sink=BrokenSink(), write_log=False)
 
     assert record.outcome == "sink_error"
-    assert record.outcome not in OK_OUTCOMES
+    assert not record.outcome.ok

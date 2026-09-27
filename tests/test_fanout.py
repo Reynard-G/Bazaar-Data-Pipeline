@@ -1,10 +1,8 @@
-import json
-import threading
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 
 import pytest
+
+from tests.servers import request, running
 
 from collector.__main__ import CollectorHandler, CollectorHTTPServer
 from collector.fanout import DEFAULT_OFFSETS, TaskFanout, parse_offsets
@@ -60,21 +58,12 @@ def make_fanout(client, offsets=DEFAULT_OFFSETS, lookahead_minutes=0, phase_seco
     )
 
 
-def post(port: str | int, path: str) -> tuple[int, dict]:
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", method="POST")
-    try:
-        with urllib.request.urlopen(req) as res:
-            return res.status, json.loads(res.read().decode())
-    except urllib.error.HTTPError as err:
-        return err.code, json.loads(err.read().decode())
-
-
-def serve(tmp_path, fanout):
+def enqueue(tmp_path, fanout, source: str = "bazaar") -> tuple[int, dict]:
     server = CollectorHTTPServer(
         ("127.0.0.1", 0), CollectorHandler, None, LocalSink(tmp_path), "bazaar", fanout
     )
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
+    with running(server) as port:
+        return request(port, "POST", f"/enqueue?source={source}")
 
 
 def test_one_tick_schedules_a_task_at_every_offset():
@@ -132,11 +121,7 @@ def test_parse_offsets_rejects_invalid_schedules(raw):
 
 def test_enqueue_endpoint_reports_the_offsets_it_scheduled(tmp_path):
     fanout = StubFanout()
-    server = serve(tmp_path, fanout)
-    try:
-        status, body = post(server.server_address[1], "/enqueue?source=bazaar")
-    finally:
-        server.shutdown()
+    status, body = enqueue(tmp_path, fanout)
 
     assert status == 200
     assert body == {"source": "bazaar", "enqueued": [0, 20, 40]}
@@ -144,33 +129,21 @@ def test_enqueue_endpoint_reports_the_offsets_it_scheduled(tmp_path):
 
 
 def test_enqueue_without_a_configured_queue_is_unavailable(tmp_path):
-    server = serve(tmp_path, None)
-    try:
-        status, body = post(server.server_address[1], "/enqueue?source=bazaar")
-    finally:
-        server.shutdown()
+    status, body = enqueue(tmp_path, None)
 
     assert status == 503
     assert "TASKS_QUEUE" in body["error"]
 
 
 def test_enqueue_rejects_an_unknown_source(tmp_path):
-    server = serve(tmp_path, StubFanout())
-    try:
-        status, body = post(server.server_address[1], "/enqueue?source=auctions")
-    finally:
-        server.shutdown()
+    status, body = enqueue(tmp_path, StubFanout(), source="auctions")
 
     assert status == 400
     assert "auctions" in body["error"]
 
 
 def test_a_failed_enqueue_fails_the_tick_instead_of_reporting_success(tmp_path):
-    server = serve(tmp_path, StubFanout(error=RuntimeError("queue unreachable")))
-    try:
-        status, body = post(server.server_address[1], "/enqueue?source=bazaar")
-    finally:
-        server.shutdown()
+    status, body = enqueue(tmp_path, StubFanout(error=RuntimeError("queue unreachable")))
 
     assert status == 500
     assert "queue unreachable" in body["error"]
