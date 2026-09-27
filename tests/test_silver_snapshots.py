@@ -5,17 +5,13 @@ collector stopped writing a fetch-log object per run, so those are no longer ava
 Spark job reading the lake. This table carries only what the payload itself reveals.
 """
 
-from datetime import date, timezone
+from datetime import date
 
-from pyspark.sql import functions as F
+from tests.builders import at, documents
 
-from tests.builders import at, bazaar_payload, documents, entry, write_bronze
-
-from silver.bronze import read_bronze
 from silver.snapshots import encode_snapshots
 
 BATCH_DATE = date(2026, 9, 18)
-LAST_UPDATED_MS = int(at(0).replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
 def test_one_row_per_snapshot_counting_its_products(spark):
@@ -42,26 +38,3 @@ def test_each_snapshot_records_the_gap_since_the_previous_one(spark):
     )
 
     assert [r.gap_before_seconds for r in rows] == [None, 20.0, 40.0]
-
-
-def test_the_index_is_built_from_document_counts_not_from_exploded_products(spark, tmp_path):
-    """The two paths must agree, because one replaced the other for speed alone.
-
-    Grouping the exploded frame back down was correct but read every product row to produce
-    one row per snapshot. Counting the map keys is the same number off the document grain.
-    """
-    for offset, products in ((0, ("DIAMOND", "EMERALD")), (20, ("DIAMOND",))):
-        write_bronze(tmp_path, bazaar_payload(
-            LAST_UPDATED_MS + offset * 1000,
-            **{name: ([entry(100.0)], []) for name in products},
-        ))
-    bronze = read_bronze(spark, str(tmp_path))
-
-    from_documents = encode_snapshots(bronze.documents, batch_date=BATCH_DATE)
-    from_products = (
-        bronze.snapshots.groupBy("source_timestamp").agg(F.count("*").alias("product_count"))
-    )
-
-    assert sorted(
-        (r.source_timestamp, r.product_count) for r in from_documents.collect()
-    ) == sorted((r.source_timestamp, r.product_count) for r in from_products.collect())

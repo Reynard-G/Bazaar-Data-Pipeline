@@ -1,8 +1,7 @@
 """Top-of-book quotes (one row per snapshot per product).
 
-The summary names are inverted relative to intuition: buy_summary holds sell offers, the
-side you instantly buy from, and sell_summary holds buy orders. Every assertion here is
-written against that mapping rather than the field name.
+Frames carry staging's column names, sell_offers then buy_orders. That Hypixel's inverted
+summary names map onto them correctly is checked from raw payloads in test_contracts.
 """
 
 from tests.builders import at, level, snapshots

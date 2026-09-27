@@ -4,16 +4,13 @@ Roughly 53% of live Bazaar products have no entry in the items catalog: tiered e
 books, shards, faction tokens and essences. They must survive the join, not be dropped.
 """
 
-import gzip
-import json
+from datetime import date, datetime, timezone
 
 from pyspark.sql import functions as F
 
 from tests.builders import write_items
 
 from silver.products import build_product_dimension, read_items
-
-from datetime import date, datetime, timezone
 
 CATALOG_MS = 1789686143064
 CATALOG_DAY = date(2026, 9, 17)  # the day CATALOG_MS falls on, and the usual bound here

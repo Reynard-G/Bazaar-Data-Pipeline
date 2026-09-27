@@ -17,7 +17,7 @@ from silver.timestamps import date_literal
 
 
 def encode_snapshots(documents: DataFrame, batch_date: date) -> DataFrame:
-    """Index one row per snapshot, from the document grain read_bronze already counted.
+    """Index one row per snapshot, from the product counts read_staged gives per snapshot.
 
     gap_before_seconds turns gap detection into a query over this table rather than another
     table of its own, because a gap belongs to the snapshot sequence and not to any product.

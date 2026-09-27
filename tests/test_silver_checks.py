@@ -10,7 +10,6 @@ from datetime import date
 from tests.builders import at, level, snapshots
 
 from silver.checks import check_level_order, check_quotes
-from silver.depth import encode_depth
 from silver.quotes import encode_quotes
 
 BATCH_DATE = date(2026, 9, 18)

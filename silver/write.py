@@ -31,11 +31,11 @@ def write_partitioned(
     exceptions table produced 361 files for 1,509 rows. maxRecordsPerFile still splits a
     partition that is genuinely large, so this bounds small files without capping big ones.
     """
-    frame.sparkSession.conf.set("spark.sql.sources.partitionOverwriteMode", "dynamic")
     (
         frame.repartition(*partitions)
         .sortWithinPartitions(*partitions, *(sort_by or []))
         .write.mode("overwrite")
+        .option("partitionOverwriteMode", "dynamic")
         .partitionBy(*partitions)
         .option("compression", "zstd")
         .option("maxRecordsPerFile", MAX_RECORDS_PER_FILE)

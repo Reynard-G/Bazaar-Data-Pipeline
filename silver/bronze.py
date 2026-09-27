@@ -27,48 +27,6 @@ class BronzeRead(NamedTuple):
     rejects: DataFrame
 
 
-def _read_documents(spark: SparkSession, path: str) -> DataFrame:
-    return (
-        spark.read.schema(BRONZE_SCHEMA)
-        .option("multiLine", "true")
-        .option("columnNameOfCorruptRecord", CORRUPT_COLUMN)
-        .json(path)
-    )
-
-
-def read_bronze(spark: SparkSession, path: str) -> BronzeRead:
-    """One snapshots row per (snapshot, product), one documents row per snapshot, one
-    rejects row per unparseable object."""
-    documents = _read_documents(spark, path)
-
-    # A document that fails to parse yields nulls throughout, so usability is decided on
-    # real columns rather than on Spark's flag. Filtering on the corrupt column directly is
-    # refused against a raw JSON source, and the previous workaround cached the whole
-    # document frame, which held every parsed products map on the heap and ran a real day
-    # out of memory on a 16 GiB task.
-    parsed = F.col("lastUpdated").isNotNull() & F.col("products").isNotNull()
-
-    snapshots = (
-        documents.filter(parsed)
-        .select(
-            F.timestamp_millis("lastUpdated").alias("source_timestamp"),
-            F.explode("products").alias("product_id", "product"),
-        )
-        .select("source_timestamp", "product_id", "product.buy_summary", "product.sell_summary")
-    )
-    # Counting map keys keeps the snapshot index at document grain. Deriving it from the
-    # exploded frame instead would shuffle one row per product to produce one row per
-    # snapshot.
-    document_rows = documents.filter(parsed).select(
-        F.timestamp_millis("lastUpdated").alias("source_timestamp"),
-        F.size("products").alias("product_count"),
-    )
-    rejects = documents.filter(~parsed).select(
-        F.input_file_name().alias("object_key"), F.col(CORRUPT_COLUMN).alias("raw")
-    )
-    return BronzeRead(snapshots, document_rows, rejects)
-
-
 def _staged_parsed() -> Column:
     """A staged row is usable when it carries both a snapshot time and a product.
 
@@ -87,21 +45,27 @@ def stage_bronze(spark: SparkSession, bronze_path: str, staging_path: str) -> No
     with a null product instead of dropping it, so the good rows and the rejects come out
     of the same scan rather than needing one each.
     """
-    documents = _read_documents(spark, bronze_path)
     (
-        documents.select(
+        spark.read.schema(BRONZE_SCHEMA)
+        .option("multiLine", "true")
+        .option("columnNameOfCorruptRecord", CORRUPT_COLUMN)
+        .json(bronze_path)
+        .select(
             F.timestamp_millis("lastUpdated").alias("source_timestamp"),
             F.input_file_name().alias("object_key"),
             F.col(CORRUPT_COLUMN).alias("raw"),
             F.explode_outer("products").alias("product_id", "product"),
         )
+        # Hypixel names each summary for the taker's action: buy_summary holds the sell
+        # offers an instant buy fills from, sell_summary the buy orders an instant sell fills.
+        # Renaming them here, once, means nothing downstream reads the inverted names.
         .select(
             "source_timestamp",
             "object_key",
             "raw",
             "product_id",
-            "product.buy_summary",
-            "product.sell_summary",
+            F.col("product.buy_summary").alias("sell_offers"),
+            F.col("product.sell_summary").alias("buy_orders"),
         )
         .write.mode("overwrite")
         .option("compression", "zstd")
@@ -110,17 +74,13 @@ def stage_bronze(spark: SparkSession, bronze_path: str, staging_path: str) -> No
 
 
 def read_staged(spark: SparkSession, staging_path: str) -> BronzeRead:
-    """The same three grains as read_bronze, from Parquet instead of JSON."""
+    """One snapshots row per (snapshot, product), one documents row per snapshot, one
+    rejects row per unparseable object."""
     staged = spark.read.parquet(staging_path)
+    parsed = staged.filter(_staged_parsed())
 
-    snapshots = staged.filter(_staged_parsed()).select(
-        "source_timestamp", "product_id", "buy_summary", "sell_summary"
-    )
-    document_rows = (
-        staged.filter(_staged_parsed())
-        .groupBy("source_timestamp")
-        .agg(F.count("*").alias("product_count"))
-    )
+    snapshots = parsed.select("source_timestamp", "product_id", "sell_offers", "buy_orders")
+    document_rows = parsed.groupBy("source_timestamp").agg(F.count("*").alias("product_count"))
     # One row per bad object, not per product: a document with a usable products map but no
     # lastUpdated explodes to a row per product, and all of them name the same object.
     rejects = staged.filter(~_staged_parsed()).select("object_key", "raw").distinct()

@@ -15,8 +15,7 @@ from silver.timestamps import timestamp_literal
 # An empty side is stored as one row at this level, with null price, amount and orders.
 EMPTY_BOOK_LEVEL = -1
 
-# buy_summary holds sell offers (the instant-buy side); sell_summary holds buy orders.
-SIDE_SOURCES = (("SELL", "buy_summary"), ("BUY", "sell_summary"))
+SIDE_SOURCES = (("SELL", "sell_offers"), ("BUY", "buy_orders"))
 
 
 def _one_row_per_side(snapshots: DataFrame) -> DataFrame:

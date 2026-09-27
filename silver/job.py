@@ -62,7 +62,6 @@ def build_silver(
         _for_day(bronze.rejects, day), f"{output_root}/rejects", ["dt"], sort_by=["object_key"]
     )
 
-    depth = _day_of(spark, f"{output_root}/depth", day)
     quotes = _day_of(spark, f"{output_root}/quotes", day)
 
     # Every product quoted today, taken from the written table rather than from bronze:
@@ -95,16 +94,10 @@ def build_silver(
         sort_by=["product_id"],
     )
 
-    counts = {
-        "depth": depth.count(),
-        "quotes": quotes.count(),
-        "snapshots": _day_of(spark, f"{output_root}/snapshots", day).count(),
-        "dim_products": _day_of(spark, f"{output_root}/dim_products", day).count(),
-        "exceptions": _count_day(spark, f"{output_root}/exceptions", day),
-        "rejects": _count_day(spark, f"{output_root}/rejects", day),
-    }
-    # Counted off the written partitions before this point: counting the frames instead
-    # would re-execute their lineage, and after staging is gone that lineage is unreadable.
+    # Counted off the written partitions, and before staging is removed: counting the frames
+    # instead would re-execute their lineage, and after staging is gone that lineage is
+    # unreadable.
+    counts = {table: _count_day(spark, f"{output_root}/{table}", day) for table in TABLES}
     _remove(spark, staging_path)
     return counts
 
@@ -178,6 +171,7 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
     parser = argparse.ArgumentParser(prog="silver", description="Build silver from bronze for one day.")
     parser.add_argument(
         "--date",
+        type=date.fromisoformat,
         help="UTC day to build, YYYY-MM-DD. Defaults to yesterday, the most recent complete day.",
     )
     parser.add_argument("--lake", required=True, help="Lake root, e.g. gs://bucket")
@@ -185,11 +179,10 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
 
     # A scheduled run fires early on day N+1 and must build day N. Defaulting to today would
     # build a day still in progress and then never revisit it.
-    requested = arguments.date or str((today or datetime.now(timezone.utc).date()) - timedelta(days=1))
-    day = datetime.strptime(requested, "%Y-%m-%d").date()
+    day = arguments.date or (today or datetime.now(timezone.utc).date()) - timedelta(days=1)
     lake = arguments.lake.rstrip("/")
     return RunPlan(
-        bronze_path=f"{lake}/bronze/bazaar/dt={requested}",
+        bronze_path=f"{lake}/bronze/bazaar/dt={day.isoformat()}",
         items_path=f"{lake}/bronze/items",
         output_root=f"{lake}/silver",
         day=day,

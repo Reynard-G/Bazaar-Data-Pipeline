@@ -8,21 +8,16 @@ refuses naive ones.
 
 import gzip
 import json
-from datetime import datetime, timezone
+from datetime import datetime
 
 HOUR = datetime(2026, 9, 18, 10, 0, 0)
 HOUR_END = datetime(2026, 9, 18, 11, 0, 0)
 
 SNAPSHOT_SCHEMA = (
     "source_timestamp timestamp, product_id string, "
-    "buy_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
-    "sell_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>"
+    "sell_offers array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
+    "buy_orders array<struct<pricePerUnit:double,amount:bigint,orders:int>>"
 )
-
-
-def read_back(moment: datetime) -> datetime:
-    """An aware instant as Spark returns it: naive, in the process zone, which is UTC here."""
-    return moment.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def at(second: int) -> datetime:
@@ -38,7 +33,7 @@ def level(price: float, amount: int = 10, orders: int = 1) -> tuple:
 
 
 def snapshots(spark, rows):
-    """rows: (source_timestamp, product_id, buy_levels, sell_levels)."""
+    """rows: (source_timestamp, product_id, sell_offers, buy_orders), as staging yields them."""
     return spark.createDataFrame(rows, SNAPSHOT_SCHEMA)
 
 
@@ -47,7 +42,8 @@ def entry(price: float, amount: int = 10, orders: int = 1) -> dict:
 
 
 def bazaar_payload(last_updated_ms: int, **products) -> dict:
-    """products: NAME=(buy_levels, sell_levels), each level a dict from entry()."""
+    """products: NAME=(buy_summary, sell_summary) in Hypixel's own naming, each level a
+    dict from entry()."""
     return {
         "success": True,
         "lastUpdated": last_updated_ms,
@@ -70,15 +66,12 @@ def write_bronze(directory, doc: dict) -> None:
 
 
 def write_items(directory, items: list[dict], last_updated_ms: int) -> None:
-    doc = {"success": True, "lastUpdated": last_updated_ms, "items": items}
-    (directory / f"{last_updated_ms}.json.gz").write_bytes(
-        gzip.compress(json.dumps(doc).encode(), mtime=0)
-    )
+    write_bronze(directory, {"success": True, "lastUpdated": last_updated_ms, "items": items})
 
 
 DOCUMENT_SCHEMA = "source_timestamp timestamp, product_count int"
 
 
 def documents(spark, rows):
-    """rows: (source_timestamp, product_count), the grain read_bronze yields per snapshot."""
+    """rows: (source_timestamp, product_count), the grain read_staged yields per snapshot."""
     return spark.createDataFrame(rows, DOCUMENT_SCHEMA)

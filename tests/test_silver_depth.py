@@ -1,43 +1,17 @@
 """Delta-encoded order book depth (ADR-012).
 
-The input frame is one row per (snapshot, product) carrying both raw summaries, which is
-the shape bronze unnests to. The output is one row per level per validity interval.
+The input frame is one row per (snapshot, product) carrying both sides of the book, which
+is the shape staging yields. The output is one row per level per validity interval.
 """
 
-from datetime import datetime, timezone
+from datetime import timezone
+
+from tests.builders import HOUR_END, at, level, snapshots, t
 
 from silver.depth import book_at, encode_depth
 
-# Naive datetimes throughout: conftest pins both the JVM and Python to UTC, so these are
-# UTC wall times and survive a Spark round trip unchanged.
-HOUR = datetime(2026, 9, 18, 10, 0, 0)
-HOUR_END = datetime(2026, 9, 18, 11, 0, 0)
-
-
-def at(second: int) -> datetime:
-    return HOUR.replace(second=second % 60, minute=second // 60)
-
-
-def t(hour: int, minute: int, second: int) -> datetime:
-    return datetime(2026, 9, 18, hour, minute, second)
-
-
-def level(price: float, amount: int = 10, orders: int = 1) -> tuple:
-    return (price, amount, orders)
-
-
-def snapshots(spark, rows):
-    """rows: (source_timestamp, product_id, buy_levels, sell_levels)."""
-    return spark.createDataFrame(
-        rows,
-        "source_timestamp timestamp, product_id string, "
-        "buy_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
-        "sell_summary array<struct<pricePerUnit:double,amount:bigint,orders:int>>",
-    )
-
 
 def test_an_unchanged_book_is_stored_once_not_once_per_snapshot(spark):
-    # buy_summary holds sell offers, so it lands on side SELL. See test_side_naming below.
     book = [level(100.0)]
     frame = snapshots(spark, [
         (at(0), "DIAMOND", book, [level(90.0)]),
@@ -117,7 +91,7 @@ def test_reconstructing_at_any_snapshot_returns_the_original_book(spark):
     ]
     depth = encode_depth(snapshots(spark, history)).cache()
 
-    for source_timestamp, product_id, buy_levels, sell_levels in history:
+    for source_timestamp, product_id, sell_offers, buy_orders in history:
         rows = [r for r in book_at(depth, source_timestamp.replace(tzinfo=timezone.utc)).collect() if r.product_id == product_id]
         rebuilt = {
             side: [
@@ -127,7 +101,7 @@ def test_reconstructing_at_any_snapshot_returns_the_original_book(spark):
             ]
             for side in ("SELL", "BUY")
         }
-        assert rebuilt == {"SELL": buy_levels, "BUY": sell_levels}, (
+        assert rebuilt == {"SELL": sell_offers, "BUY": buy_orders}, (
             f"{product_id} at {source_timestamp}"
         )
 

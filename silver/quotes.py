@@ -1,7 +1,7 @@
 """Top-of-book quotes: one row per (snapshot, product).
 
-buy_summary holds sell offers, the side you instantly buy from, so its head is the best
-sell price. sell_summary holds buy orders, so its head is the best buy price.
+The head of the sell offers is the best sell price, and the head of the buy orders the best
+buy price.
 """
 
 from __future__ import annotations
@@ -56,8 +56,8 @@ def _first_unordered_level(book: str, ascending: bool) -> Column:
 
 
 def encode_quotes(snapshots: DataFrame) -> DataFrame:
-    best_sell = _head("buy_summary", "pricePerUnit")
-    best_buy = _head("sell_summary", "pricePerUnit")
+    best_sell = _head("sell_offers", "pricePerUnit")
+    best_buy = _head("buy_orders", "pricePerUnit")
     # A side with no orders cannot cross, so an absent price is false rather than unknown.
     crossed = F.coalesce(best_sell < best_buy, F.lit(False))
     # Null rather than zero when either side is empty: there is no spread to report, and
@@ -68,14 +68,14 @@ def encode_quotes(snapshots: DataFrame) -> DataFrame:
         "source_timestamp",
         "product_id",
         best_sell.alias("best_sell_price"),
-        _head("buy_summary", "amount").alias("best_sell_amount"),
-        _head("buy_summary", "orders").alias("best_sell_orders"),
+        _head("sell_offers", "amount").alias("best_sell_amount"),
+        _head("sell_offers", "orders").alias("best_sell_orders"),
         best_buy.alias("best_buy_price"),
-        _head("sell_summary", "amount").alias("best_buy_amount"),
-        _head("sell_summary", "orders").alias("best_buy_orders"),
+        _head("buy_orders", "amount").alias("best_buy_amount"),
+        _head("buy_orders", "orders").alias("best_buy_orders"),
         crossed.alias("is_crossed"),
-        _first_unordered_level("buy_summary", ascending=True).alias("sell_levels_unordered_at"),
-        _first_unordered_level("sell_summary", ascending=False).alias("buy_levels_unordered_at"),
+        _first_unordered_level("sell_offers", ascending=True).alias("sell_levels_unordered_at"),
+        _first_unordered_level("buy_orders", ascending=False).alias("buy_levels_unordered_at"),
         spread_raw.alias("spread_raw"),
         (spread_raw / best_buy).alias("spread_pct"),
     )
