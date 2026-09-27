@@ -174,7 +174,9 @@ def _whole_number(name: str, default: int) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="collector", description="Snapshot Hypixel endpoints into the lake.")
     parser.add_argument("--source", default=os.environ.get("SOURCE", "bazaar"))
-    parser.add_argument("--sink", default=os.environ.get("SINK", "local"))
+    parser.add_argument(
+        "--sink", default=os.environ.get("SINK"), help="local or gcs; local unless serving, where it is required"
+    )
     parser.add_argument("--bucket", default=os.environ.get("GCS_BUCKET"))
     parser.add_argument("--local-root", default=os.environ.get("LOCAL_ROOT", "data"))
     parser.add_argument(
@@ -191,8 +193,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.source not in SOURCES:
         parser.error(f"unknown source {args.source!r}; choose from {sorted(SOURCES)}")
 
+    # On Cloud Run the local sink is the container's in-memory disk, so a deploy that lost
+    # SINK would report every snapshot stored while keeping none of them.
+    if args.server and not args.sink:
+        parser.error("set SINK or --sink explicitly in server mode")
+
     try:
-        sink = make_sink(args.sink, args.bucket, args.local_root)
+        sink = make_sink(args.sink or "local", args.bucket, args.local_root)
     except ValueError as err:
         parser.error(str(err))
 

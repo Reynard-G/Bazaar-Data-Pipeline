@@ -219,6 +219,16 @@ def test_cli_refuses_to_run_without_user_agent(monkeypatch):
     assert exit_info.value.code == 2
 
 
+def test_server_mode_refuses_to_start_without_an_explicit_sink(monkeypatch):
+    monkeypatch.setenv("USER_AGENT", "test-agent")
+    monkeypatch.delenv("SINK", raising=False)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--server", "--port", "0"])
+
+    assert exit_info.value.code == 2
+
+
 def test_a_malformed_fanout_setting_stops_startup_rather_than_falling_back(monkeypatch):
     # A malformed value used to fall back to the default without a word.
     for name in ("TASKS_QUEUE", "TASKS_PROJECT", "TASKS_LOCATION", "TASKS_OIDC_SA", "COLLECT_URL"):
