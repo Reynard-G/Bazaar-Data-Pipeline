@@ -94,3 +94,55 @@ DOCUMENT_SCHEMA = "source_timestamp timestamp, product_count int"
 def documents(spark, rows):
     """rows: (source_timestamp, product_count), the grain read_staged yields per snapshot."""
     return spark.createDataFrame(rows, DOCUMENT_SCHEMA)
+
+
+# The office holders of 2026-09-28, from the stored payload: mayor (key, name, perks) and
+# minister (key, name, perk).
+DIAZ = ("economist", "Diaz", ["Volume Trading", "Long Term Investment"])
+COLE = ("mining", "Cole", "Mining Fiesta")
+
+
+def election_payload(
+    last_updated_ms: int, mayor: tuple, minister: tuple | None, year: int | None = 515
+) -> dict:
+    """Shaped like Hypixel's election resource, including the running election, which
+    silver does not keep. minister None is a special mayor; year None leaves out
+    mayor.election entirely."""
+    key, name, perks = mayor
+    body = {
+        "key": key,
+        "name": name,
+        "perks": [{"name": perk, "description": f"§7{perk}."} for perk in perks],
+    }
+    if minister is not None:
+        minister_key, minister_name, minister_perk = minister
+        body["minister"] = {
+            "key": minister_key,
+            "name": minister_name,
+            "perk": {"name": minister_perk, "description": f"§7{minister_perk}.", "minister": True},
+        }
+    if year is not None:
+        body["election"] = {
+            "year": year,
+            "candidates": [{"key": key, "name": name, "perks": body["perks"], "votes": 529099}],
+        }
+    return {
+        "success": True,
+        "lastUpdated": last_updated_ms,
+        "mayor": body,
+        "current": {
+            "year": (year or 515) + 1,
+            "candidates": [{
+                "key": "fishing",
+                "name": "Marina",
+                "perks": [{"name": "Fishing Festival", "description": "", "minister": True}],
+                "votes": 1,
+            }],
+        },
+    }
+
+
+def write_election(directory, doc: dict) -> None:
+    """Into an hour directory, as the collector keys the resource: bronze/election/dt=/hr=/."""
+    directory.mkdir(parents=True, exist_ok=True)
+    write_bronze(directory, doc)
