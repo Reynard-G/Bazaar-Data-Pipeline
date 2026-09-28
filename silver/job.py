@@ -20,18 +20,21 @@ from pyspark.sql import functions as F
 from silver.bronze import read_staged, stage_bronze
 from silver.checks import check_level_order, check_quotes
 from silver.depth import encode_depth
+from silver.election import ElectionRead, empty_election, read_election
 from silver.products import build_product_dimension, read_items
 from silver.quotes import encode_quotes
 from silver.snapshots import encode_snapshots
+from silver.timestamps import date_literal
 from silver.write import write_depth, write_partitioned, write_quotes
 
-TABLES = ("depth", "quotes", "snapshots", "dim_products", "exceptions", "rejects")
+TABLES = ("depth", "quotes", "snapshots", "dim_products", "exceptions", "rejects", "election")
 
 
 def build_silver(
     spark: SparkSession,
     bronze_path: str,
     items_path: str,
+    election_path: str,
     output_root: str,
     day: date,
 ) -> dict[str, int]:
@@ -58,8 +61,20 @@ def build_silver(
         ["dt"],
         sort_by=["source_timestamp"],
     )
+    election = _read_election(spark, election_path)
     write_partitioned(
-        _for_day(bronze.rejects, day), f"{output_root}/rejects", ["dt"], sort_by=["object_key"]
+        _with_date(
+            election.perks.withColumn("batch_date", date_literal(day)), "source_timestamp"
+        ),
+        f"{output_root}/election",
+        ["dt"],
+        sort_by=["source_timestamp", "role", "perk_name"],
+    )
+    write_partitioned(
+        _for_day(bronze.rejects.unionByName(election.rejects), day),
+        f"{output_root}/rejects",
+        ["dt"],
+        sort_by=["object_key"],
     )
 
     quotes = _day_of(spark, f"{output_root}/quotes", day)
@@ -118,6 +133,15 @@ def _remove(spark: SparkSession, path: str) -> None:
     filesystem.delete(location, True)
 
 
+def _read_election(spark: SparkSession, path: str) -> ElectionRead:
+    """Every day before 2026-09-27 has no election directory, and Spark fails on a path
+    that does not exist rather than reading nothing."""
+    location, filesystem = _filesystem(spark, path)
+    if not filesystem.exists(location):
+        return empty_election(spark)
+    return read_election(spark, path)
+
+
 def _count_day(spark: SparkSession, path: str, day: date) -> int:
     """Rows written for one day, or zero where the day wrote no partition at all.
 
@@ -156,6 +180,7 @@ def _for_day(frame: DataFrame, day: date) -> DataFrame:
 class RunPlan(NamedTuple):
     bronze_path: str
     items_path: str
+    election_path: str
     output_root: str
     day: date
 
@@ -184,6 +209,7 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
     return RunPlan(
         bronze_path=f"{lake}/bronze/bazaar/dt={day.isoformat()}",
         items_path=f"{lake}/bronze/items",
+        election_path=f"{lake}/bronze/election/dt={day.isoformat()}",
         output_root=f"{lake}/silver",
         day=day,
     )
@@ -212,6 +238,7 @@ def main(argv: list[str] | None = None) -> int:
             spark,
             plan.bronze_path,
             plan.items_path,
+            plan.election_path,
             plan.output_root,
             plan.day,
         )

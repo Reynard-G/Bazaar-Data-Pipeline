@@ -2,8 +2,18 @@
 
 import gzip
 from datetime import date, datetime, timezone
+from pathlib import Path
 
-from tests.builders import bazaar_payload, entry, write_bronze, write_items
+from tests.builders import (
+    COLE,
+    DIAZ,
+    bazaar_payload,
+    election_payload,
+    entry,
+    write_bronze,
+    write_election,
+    write_items,
+)
 
 from silver.job import TABLES, _day_of, build_silver, plan_run
 
@@ -14,7 +24,7 @@ DAY = date(2026, 9, 18)
 
 
 def a_day_of_bronze(root):
-    bronze, items = root / "bronze", root / "items"
+    bronze, items, election = root / "bronze", root / "items", root / "election"
     bronze.mkdir(parents=True)
     items.mkdir(parents=True)
     for offset, price in ((0, 100.0), (20, 100.0), (40, 101.0)):
@@ -26,7 +36,8 @@ def a_day_of_bronze(root):
     write_items(items, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
     # One unparseable object. The batch must survive it and record it, not halt or drop it.
     (bronze / "1789740000000.json.gz").write_bytes(gzip.compress(b"{truncated", mtime=0))
-    return str(bronze), str(items)
+    write_election(election / "hr=10", election_payload(BASE_MS + 600_000, DIAZ, COLE))
+    return str(bronze), str(items), str(election)
 
 
 def contents(spark, output_root) -> dict:
@@ -44,13 +55,13 @@ def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
     dependence on the wall clock, on batch composition or on non-deterministic ordering
     shows up here.
     """
-    bronze, items = a_day_of_bronze(tmp_path)
+    bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    first_counts = build_silver(spark, bronze, items, output, day=DAY)
+    first_counts = build_silver(spark, bronze, items, election, output, day=DAY)
     first_contents = contents(spark, output)
 
-    second_counts = build_silver(spark, bronze, items, output, day=DAY)
+    second_counts = build_silver(spark, bronze, items, election, output, day=DAY)
     second_contents = contents(spark, output)
 
     assert first_counts == second_counts
@@ -68,6 +79,7 @@ def test_the_cli_derives_paths_and_the_day_from_the_date():
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.items_path == "gs://bucket/bronze/items"
+    assert plan.election_path == "gs://bucket/bronze/election/dt=2026-09-19"
     assert plan.output_root == "gs://bucket/silver"
     assert plan.day == date(2026, 9, 19)
 
@@ -88,7 +100,7 @@ def a_second_day_of_bronze(root):
     day introducing a product is the ordinary case, and a day without rejects is every
     production day so far.
     """
-    bronze, items = root / "bronze_next", root / "items"
+    bronze, items, election = root / "bronze_next", root / "items", root / "election_next"
     bronze.mkdir(parents=True)
     next_day_ms = BASE_MS + 86_400_000
     for offset in (0, 20):
@@ -98,7 +110,8 @@ def a_second_day_of_bronze(root):
             SHARD_KUUDRA=([], []),
             ENCHANTED_DIAMOND=([entry(1600.0)], [entry(1500.0)]),
         ))
-    return str(bronze), str(items)
+    write_election(election / "hr=10", election_payload(next_day_ms + 600_000, DIAZ, COLE))
+    return str(bronze), str(items), str(election)
 
 
 def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_path):
@@ -108,11 +121,11 @@ def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_pat
     built, and would re-read the entire table to do it. The number belongs to this run.
     """
     output = str(tmp_path / "silver")
-    first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, day=date(2026, 9, 18))
+    first_bronze, items, first_election = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, first_election, output, day=date(2026, 9, 18))
 
-    second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
+    second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
+    counts = build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
     second_day = spark.read.parquet(f"{output}/quotes").filter("dt = '2026-09-19'")
     assert counts["quotes"] == second_day.count()
@@ -149,10 +162,10 @@ def test_the_staged_parse_is_removed_once_the_day_is_built(spark, tmp_path):
     so leaving it behind would roughly double what the lake stores to save time the next
     run does not spend.
     """
-    bronze, items = a_day_of_bronze(tmp_path)
+    bronze, items, election = a_day_of_bronze(tmp_path)
     output = tmp_path / "silver"
 
-    counts = build_silver(spark, bronze, items, str(output), day=DAY)
+    counts = build_silver(spark, bronze, items, election, str(output), day=DAY)
 
     assert counts["rejects"] == 1
     assert not (output / "_staging" / f"dt={DAY}").exists()
@@ -166,11 +179,11 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
     defect destroyed no data before it was found.
     """
     output = str(tmp_path / "silver")
-    first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, day=DAY)
+    first_bronze, items, first_election = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
 
-    second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
+    second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
+    counts = build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
     assert counts["rejects"] == 0
     kept = spark.read.parquet(f"{output}/rejects").collect()
@@ -181,8 +194,9 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
 
 def a_clean_day_of_bronze(root):
     """A day with nothing anomalous in it: one catalogued product whose book is always
-    two-sided, ordered and uncrossed."""
-    bronze, items = root / "bronze_clean", root / "items_clean"
+    two-sided, ordered and uncrossed, on a day before the election was collected: its
+    election directory is never created."""
+    bronze, items, election = root / "bronze_clean", root / "items_clean", root / "election_clean"
     bronze.mkdir(parents=True)
     items.mkdir(parents=True)
     for offset in (0, 20):
@@ -190,7 +204,7 @@ def a_clean_day_of_bronze(root):
             BASE_MS + offset * 1000, DIAMOND=([entry(100.0)], [entry(90.0)])
         ))
     write_items(items, [{"id": "DIAMOND", "name": "Diamond", "tier": "COMMON"}], CATALOG_MS)
-    return str(bronze), str(items)
+    return str(bronze), str(items), str(election)
 
 
 def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_path):
@@ -199,9 +213,9 @@ def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_pa
     The exceptions count read that day's partition back directly, so a clean day failed
     after every table had already been written, the same trap the rejects count avoids.
     """
-    bronze, items = a_clean_day_of_bronze(tmp_path)
+    bronze, items, election = a_clean_day_of_bronze(tmp_path)
 
-    counts = build_silver(spark, bronze, items, str(tmp_path / "silver"), day=DAY)
+    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
 
     assert counts["exceptions"] == 0
 
@@ -215,10 +229,10 @@ def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_excep
     condition that never changes, while the dimension already records it for every day as
     is_bazaar_native.
     """
-    bronze, items = a_day_of_bronze(tmp_path)
+    bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    build_silver(spark, bronze, items, output, day=DAY)
+    build_silver(spark, bronze, items, election, output, day=DAY)
 
     exceptions = _day_of(spark, f"{output}/exceptions", DAY).collect()
     assert {(row.product_id, row.exception_type) for row in exceptions} == {
@@ -238,12 +252,12 @@ def test_snapshots_and_exceptions_carry_the_day_built_as_batch_date(spark, tmp_p
     time: a 23:59 snapshot claimed to be ingested at 00:00 the same day. Exceptions were
     partitioned by it rather than by the day built, so the two could disagree.
     """
-    bronze, items = a_day_of_bronze(tmp_path)
+    bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    build_silver(spark, bronze, items, output, day=DAY)
+    build_silver(spark, bronze, items, election, output, day=DAY)
 
-    for table in ("snapshots", "exceptions"):
+    for table in ("snapshots", "exceptions", "election"):
         rows = _day_of(spark, f"{output}/{table}", DAY).collect()
         assert rows and {row.batch_date for row in rows} == {DAY}, table
 
@@ -256,12 +270,12 @@ def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path
     gold layer joins against.
     """
     output = str(tmp_path / "silver")
-    first_bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, output, day=DAY)
-    second_bronze, _ = a_second_day_of_bronze(tmp_path)
-    build_silver(spark, second_bronze, items, output, day=date(2026, 9, 19))
+    first_bronze, items, first_election = a_day_of_bronze(tmp_path)
+    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
+    second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
+    build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
-    build_silver(spark, first_bronze, items, output, day=DAY)
+    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
 
     dimension = spark.read.parquet(f"{output}/dim_products")
     assert "ENCHANTED_DIAMOND" in {row.product_id for row in dimension.collect()}
@@ -275,15 +289,49 @@ def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(spark, tmp_pa
     run. The exit criterion is that a rebuilt day is identical, not merely similar.
     """
     output = str(tmp_path / "silver")
-    bronze, items = a_day_of_bronze(tmp_path)
-    build_silver(spark, bronze, items, output, day=DAY)
+    bronze, items, election = a_day_of_bronze(tmp_path)
+    build_silver(spark, bronze, items, election, output, day=DAY)
     original = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
 
     # The catalogue gains a version two days after the day being rebuilt.
     write_items(tmp_path / "items", [
         {"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}
     ], BASE_MS + 2 * 86_400_000)
-    build_silver(spark, bronze, items, output, day=DAY)
+    build_silver(spark, bronze, items, election, output, day=DAY)
 
     rebuilt = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
     assert rebuilt == original
+
+
+def test_a_day_before_the_election_was_collected_records_zero(spark, tmp_path):
+    """Every day before 2026-09-27 has no election directory at all, and reading a path
+    that does not exist fails rather than returning nothing."""
+    bronze, items, election = a_clean_day_of_bronze(tmp_path)
+
+    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
+
+    assert counts["election"] == 0
+
+
+def test_election_payloads_across_hours_are_all_written_with_the_day_built(spark, tmp_path):
+    bronze, items, election = a_day_of_bronze(tmp_path)
+    write_election(Path(election) / "hr=11", election_payload(BASE_MS + 3_600_000, DIAZ, COLE))
+    output = str(tmp_path / "silver")
+
+    counts = build_silver(spark, bronze, items, election, output, day=DAY)
+
+    rows = _day_of(spark, f"{output}/election", DAY).collect()
+    assert counts["election"] == 6
+    assert len({row.source_timestamp for row in rows}) == 2
+
+
+def test_a_malformed_election_object_is_recorded_with_the_bazaar_rejects(spark, tmp_path):
+    bronze, items, election = a_day_of_bronze(tmp_path)
+    (Path(election) / "hr=10" / "1789726800000.json.gz").write_bytes(
+        gzip.compress(b"{truncated", mtime=0)
+    )
+
+    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
+
+    assert counts["rejects"] == 2
+    assert counts["election"] == 3
