@@ -6,11 +6,14 @@ the orders resting in it: buy_summary lists the sell offers an instant buy fills
 sell_summary the buy orders an instant sell fills.
 """
 
+from datetime import datetime
+
 import pytest
 
-from tests.builders import entry, write_bronze
+from tests.builders import entry, write_bronze, write_election
 
 from silver.bronze import read_staged, stage_bronze
+from silver.election import read_election
 from silver.depth import encode_depth
 from silver.quotes import encode_quotes
 
@@ -174,3 +177,70 @@ def test_sell_moving_week_counts_instant_sells_into_the_buy_orders(traded):
     assert before.best_buy_amount - after.best_buy_amount == 82
     assert before.quick_sell_volume - after.quick_sell_volume == 82
     assert after.quick_buy_moving_week == before.quick_buy_moving_week
+
+
+# The election resource as stored in bronze at 2026-09-28 21:08:10 UTC, with descriptions
+# shortened and the candidate lists cut to two. Every other key and value is as served.
+STORED_ELECTION = {
+    "success": True,
+    "lastUpdated": 1790629690394,
+    "mayor": {
+        "key": "economist",
+        "name": "Diaz",
+        "perks": [
+            {"name": "Volume Trading", "description": "The available item quantity pe"},
+            {"name": "Long Term Investment", "description": "The §belected minister §7will "},
+        ],
+        "minister": {
+            "key": "mining",
+            "name": "Cole",
+            "perk": {"name": "Mining Fiesta", "description": "§7Schedules 5 §6Mining Fiestas", "minister": True},
+        },
+        "election": {
+            "year": 515,
+            "candidates": [
+                {"key": "mining", "name": "Cole", "perks": [{"name": "Mining Fiesta", "minister": True}], "votes": 407934},
+                {
+                    "key": "pets",
+                    "name": "Diana",
+                    "perks": [{"name": "Pet XP Buff", "minister": False}, {"name": "Sharing is Caring", "minister": True}],
+                    "votes": 178521,
+                },
+            ],
+        },
+    },
+    "current": {
+        "year": 516,
+        "candidates": [
+            {
+                "key": "pets",
+                "name": "Diana",
+                "perks": [
+                    {"name": "Mythological Ritual", "minister": False},
+                    {"name": "Pet XP Buff", "minister": False},
+                    {"name": "Sharing is Caring", "minister": True},
+                ],
+            },
+            {"key": "farming", "name": "Finnegan", "perks": [{"name": "Pest Eradicator", "minister": True}]},
+        ],
+    },
+}
+
+
+def test_a_stored_election_payload_yields_the_perks_in_force_by_role(spark, tmp_path):
+    # A declared schema turns a wrong path into nulls rather than an error, so the paths are
+    # pinned against what Hypixel actually served, not against a builder that shares them.
+    write_election(tmp_path / "election" / "hr=21", STORED_ELECTION)
+
+    read = read_election(spark, str(tmp_path / "election"))
+    rows = read.perks.collect()
+
+    assert sorted((r.role, r.candidate_key, r.candidate_name, r.perk_name) for r in rows) == [
+        ("MAYOR", "economist", "Diaz", "Long Term Investment"),
+        ("MAYOR", "economist", "Diaz", "Volume Trading"),
+        ("MINISTER", "mining", "Cole", "Mining Fiesta"),
+    ]
+    assert {(r.source_timestamp, r.election_year) for r in rows} == {
+        (datetime(2026, 9, 28, 21, 8, 10, 394000), 515)
+    }
+    assert read.rejects.count() == 0
