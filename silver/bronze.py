@@ -8,13 +8,20 @@ from pyspark.sql import Column, DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 _LEVELS = "array<struct<amount:bigint,pricePerUnit:double,orders:int>>"
+# Only the volume half: quick_status's prices are top-2% weighted averages that nothing
+# downstream may treat as a price, so they are never read.
+QUICK_STATUS = (
+    "struct<buyVolume:bigint,buyMovingWeek:bigint,buyOrders:int,"
+    "sellVolume:bigint,sellMovingWeek:bigint,sellOrders:int>"
+)
 CORRUPT_COLUMN = "_corrupt_record"
 
 # Declared, never inferred. `products` is a map of ~2,200 keys, so inference would yield one
 # column per product and reshape the frame whenever Hypixel lists a new item.
 BRONZE_SCHEMA = (
     "success boolean, lastUpdated bigint, "
-    f"products map<string, struct<buy_summary:{_LEVELS}, sell_summary:{_LEVELS}>>, "
+    f"products map<string, struct<buy_summary:{_LEVELS}, sell_summary:{_LEVELS}, "
+    f"quick_status:{QUICK_STATUS}>>, "
     f"{CORRUPT_COLUMN} string"
 )
 
@@ -59,6 +66,7 @@ def stage_bronze(spark: SparkSession, bronze_path: str, staging_path: str) -> No
         # Hypixel names each summary for the taker's action: buy_summary holds the sell
         # offers an instant buy fills from, sell_summary the buy orders an instant sell fills.
         # Renaming them here, once, means nothing downstream reads the inverted names.
+        # quick_status keeps Hypixel's names so each quotes column maps to one source field.
         .select(
             "source_timestamp",
             "object_key",
@@ -66,6 +74,7 @@ def stage_bronze(spark: SparkSession, bronze_path: str, staging_path: str) -> No
             "product_id",
             F.col("product.buy_summary").alias("sell_offers"),
             F.col("product.sell_summary").alias("buy_orders"),
+            F.col("product.quick_status").alias("quick_status"),
         )
         .write.mode("overwrite")
         .option("compression", "zstd")
@@ -79,7 +88,9 @@ def read_staged(spark: SparkSession, staging_path: str) -> BronzeRead:
     staged = spark.read.parquet(staging_path)
     parsed = staged.filter(_staged_parsed())
 
-    snapshots = parsed.select("source_timestamp", "product_id", "sell_offers", "buy_orders")
+    snapshots = parsed.select(
+        "source_timestamp", "product_id", "sell_offers", "buy_orders", "quick_status"
+    )
     document_rows = parsed.groupBy("source_timestamp").agg(F.count("*").alias("product_count"))
     # One row per bad object, not per product: a document with a usable products map but no
     # lastUpdated explodes to a row per product, and all of them name the same object.

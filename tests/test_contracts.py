@@ -88,3 +88,89 @@ def test_sell_offers_ascend_and_buy_orders_descend(quotes):
 
     assert (diamond.sell_levels_unordered_at, diamond.buy_levels_unordered_at) == (None, None)
     assert (reversed_book.sell_levels_unordered_at, reversed_book.buy_levels_unordered_at) == (1, 1)
+
+
+# Two consecutive bronze snapshots, 2026-09-21 12:00:01 and 12:00:21 UTC, trimmed to three
+# levels a side. Between them 19 ENCHANTED_SUGAR_CANE were bought instantly from the best
+# sell offer and 82 TITANIUM_ORE sold instantly into the best buy order; nothing else on
+# either book moved. Measured over the hour: rises in buyMovingWeek matched the sell-offer
+# side 1,293 times against 60 for the other side (design doc ADR-023).
+TRADED_MS = (1789992001039, 1789992021016)
+SUGAR_CANE = [
+    {
+        "buy_summary": [entry(102000.0, 63, 1), entry(102471.5, 1674, 2), entry(102471.8, 9, 1)],
+        "sell_summary": [entry(99800.6, 410, 1), entry(99800.5, 218, 1), entry(99800.4, 196, 1)],
+        "quick_status": {
+            "sellPrice": 99800.5652866242, "sellVolume": 30694, "sellMovingWeek": 580835,
+            "sellOrders": 20, "buyPrice": 102440.29779411765, "buyVolume": 46329,
+            "buyMovingWeek": 908968, "buyOrders": 69,
+        },
+    },
+    {
+        "buy_summary": [entry(102000.0, 44, 1), entry(102471.5, 1674, 2), entry(102471.8, 9, 1)],
+        "sell_summary": [entry(99800.6, 410, 1), entry(99800.5, 218, 1), entry(99800.4, 196, 1)],
+        "quick_status": {
+            "sellPrice": 99800.5652866242, "sellVolume": 30694, "sellMovingWeek": 580835,
+            "sellOrders": 20, "buyPrice": 102449.26420150054, "buyVolume": 46310,
+            "buyMovingWeek": 908987, "buyOrders": 69,
+        },
+    },
+]
+TITANIUM = [
+    {
+        "buy_summary": [entry(150.5, 88, 1), entry(150.7, 1722, 2), entry(150.8, 90, 1)],
+        "sell_summary": [entry(134.8, 71312, 1), entry(134.7, 49492, 1), entry(134.5, 17407, 1)],
+        "quick_status": {
+            "sellPrice": 133.90379784153495, "sellVolume": 19336584, "sellMovingWeek": 87979050,
+            "sellOrders": 329, "buyPrice": 152.8555556812696, "buyVolume": 12502699,
+            "buyMovingWeek": 529114, "buyOrders": 372,
+        },
+    },
+    {
+        "buy_summary": [entry(150.5, 88, 1), entry(150.7, 1722, 2), entry(150.8, 90, 1)],
+        "sell_summary": [entry(134.8, 71230, 1), entry(134.7, 49492, 1), entry(134.5, 17407, 1)],
+        "quick_status": {
+            "sellPrice": 133.90363732865043, "sellVolume": 19336502, "sellMovingWeek": 87979132,
+            "sellOrders": 329, "buyPrice": 152.8555556812696, "buyVolume": 12502699,
+            "buyMovingWeek": 529114, "buyOrders": 372,
+        },
+    },
+]
+
+
+@pytest.fixture(scope="module")
+def traded(spark, tmp_path_factory):
+    """Quotes per product, oldest snapshot first."""
+    root = tmp_path_factory.mktemp("traded")
+    bronze = root / "bronze"
+    bronze.mkdir()
+    for index, last_updated in enumerate(TRADED_MS):
+        write_bronze(bronze, {
+            "success": True,
+            "lastUpdated": last_updated,
+            "products": {"ENCHANTED_SUGAR_CANE": SUGAR_CANE[index], "TITANIUM_ORE": TITANIUM[index]},
+        })
+    stage_bronze(spark, str(bronze), str(root / "staging"))
+    rows = encode_quotes(read_staged(spark, str(root / "staging")).snapshots).collect()
+    by_product = {}
+    for row in sorted(rows, key=lambda r: r.source_timestamp):
+        by_product.setdefault(row.product_id, []).append(row)
+    return by_product
+
+
+def test_buy_moving_week_counts_instant_buys_from_the_sell_offers(traded):
+    before, after = traded["ENCHANTED_SUGAR_CANE"]
+
+    assert after.quick_buy_moving_week - before.quick_buy_moving_week == 19
+    assert before.best_sell_amount - after.best_sell_amount == 19
+    assert before.quick_buy_volume - after.quick_buy_volume == 19
+    assert after.quick_sell_moving_week == before.quick_sell_moving_week
+
+
+def test_sell_moving_week_counts_instant_sells_into_the_buy_orders(traded):
+    before, after = traded["TITANIUM_ORE"]
+
+    assert after.quick_sell_moving_week - before.quick_sell_moving_week == 82
+    assert before.best_buy_amount - after.best_buy_amount == 82
+    assert before.quick_sell_volume - after.quick_sell_volume == 82
+    assert after.quick_buy_moving_week == before.quick_buy_moving_week

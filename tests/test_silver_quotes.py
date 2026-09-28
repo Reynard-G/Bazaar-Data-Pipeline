@@ -4,7 +4,7 @@ Frames carry staging's column names, sell_offers then buy_orders. That Hypixel's
 summary names map onto them correctly is checked from raw payloads in test_contracts.
 """
 
-from tests.builders import at, level, snapshots
+from tests.builders import at, level, quick, snapshots
 
 from silver.quotes import encode_quotes
 
@@ -155,3 +155,30 @@ def test_a_single_level_with_no_price_is_an_ordering_defect(spark):
     row = encode_quotes(frame).collect()[0]
 
     assert row.sell_levels_unordered_at == 0
+
+
+def test_quick_status_volumes_keep_hypixels_names(spark):
+    # Hypixel names each side for the taker: buy is the sell-offer side, the one
+    # best_sell_* reads.
+    frame = snapshots(spark, [(
+        at(0), "DIAMOND", [level(110.0)], [level(100.0)],
+        quick(buy=(700, 12, 3_000_000_000), sell=(900, 30, 5_000)),
+    )])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert (row.quick_buy_volume, row.quick_buy_orders, row.quick_buy_moving_week) == (
+        700, 12, 3_000_000_000,
+    )
+    assert (row.quick_sell_volume, row.quick_sell_orders, row.quick_sell_moving_week) == (
+        900, 30, 5_000,
+    )
+
+
+def test_a_snapshot_without_quick_status_has_null_volumes_not_zero(spark):
+    frame = snapshots(spark, [(at(0), "DIAMOND", [level(110.0)], [level(100.0)])])
+
+    row = encode_quotes(frame).collect()[0]
+
+    assert row.quick_buy_moving_week is None
+    assert row.quick_sell_volume is None

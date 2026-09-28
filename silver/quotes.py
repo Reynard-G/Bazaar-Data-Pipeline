@@ -2,6 +2,10 @@
 
 The head of the sell offers is the best sell price, and the head of the buy orders the best
 buy price.
+
+The quick_* columns carry quick_status's volumes under Hypixel's own names, so each maps to
+one source field. Hypixel names a side for the taker: quick_buy_* describes the sell offers
+that best_sell_* reads, and quick_buy_moving_week counts the week's instant buys.
 """
 
 from __future__ import annotations
@@ -14,6 +18,10 @@ def _head(book: str, field: str) -> Column:
     """Top of book, or null when the side is empty. Never zero: a zero price would read as
     a free item and produce an infinite margin downstream."""
     return F.element_at(F.col(book), 1).getField(field)
+
+
+def _quick(field: str) -> Column:
+    return F.col("quick_status").getField(field)
 
 
 def _first_unordered_level(book: str, ascending: bool) -> Column:
@@ -78,4 +86,10 @@ def encode_quotes(snapshots: DataFrame) -> DataFrame:
         _first_unordered_level("buy_orders", ascending=False).alias("buy_levels_unordered_at"),
         spread_raw.alias("spread_raw"),
         (spread_raw / best_buy).alias("spread_pct"),
+        _quick("buyVolume").alias("quick_buy_volume"),
+        _quick("buyOrders").alias("quick_buy_orders"),
+        _quick("buyMovingWeek").alias("quick_buy_moving_week"),
+        _quick("sellVolume").alias("quick_sell_volume"),
+        _quick("sellOrders").alias("quick_sell_orders"),
+        _quick("sellMovingWeek").alias("quick_sell_moving_week"),
     )

@@ -14,6 +14,7 @@ from tests.builders import bazaar_payload, entry, write_bronze
 
 from silver.bronze import BronzeRead, read_staged, stage_bronze
 from silver.depth import encode_depth
+from silver.quotes import encode_quotes
 
 MOMENT = datetime(2026, 9, 18, 15, 35, 41)
 LAST_UPDATED_MS = int(MOMENT.replace(tzinfo=timezone.utc).timestamp() * 1000)
@@ -103,3 +104,30 @@ def test_a_malformed_object_never_reaches_the_document_grain(spark, bronze):
     documents = stage(spark, bronze).documents.collect()
 
     assert [(r.source_timestamp, r.product_count) for r in documents] == [(MOMENT, 1)]
+
+
+def test_quick_status_reaches_quotes_through_the_staged_parse(spark, bronze):
+    # Weekly totals are 64-bit: the largest seen is 1.44 billion, within a factor of two of
+    # the 32-bit ceiling, so this one sits past it.
+    payload = bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0, amount=7)], []))
+    payload["products"]["DIAMOND"]["quick_status"] |= {
+        "buyVolume": 7, "buyOrders": 1, "buyMovingWeek": 3_000_000_000,
+        "sellVolume": 0, "sellOrders": 0, "sellMovingWeek": 0,
+    }
+    write_bronze(bronze, payload)
+
+    row = encode_quotes(stage(spark, bronze).snapshots).collect()[0]
+
+    assert row.quick_buy_moving_week == 3_000_000_000
+    assert (row.quick_buy_volume, row.quick_buy_orders) == (7, 1)
+    assert (row.quick_sell_volume, row.quick_sell_orders, row.quick_sell_moving_week) == (0, 0, 0)
+
+
+def test_a_quick_status_missing_its_volume_fields_gives_nulls(spark, bronze):
+    # bazaar_payload's quick_status carries only the two prices, as a sparse payload might.
+    write_bronze(bronze, bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], [])))
+
+    row = encode_quotes(stage(spark, bronze).snapshots).collect()[0]
+
+    assert row.quick_buy_volume is None
+    assert row.quick_sell_moving_week is None
