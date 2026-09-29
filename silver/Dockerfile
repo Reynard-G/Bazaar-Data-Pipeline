@@ -34,11 +34,14 @@ RUN curl -fsSL -o "$(python -c 'import pyspark, os; print(os.path.join(os.path.d
 # --memory the job is deployed with, and the JVM then grows into a ceiling the container
 # cannot honour. spark-defaults.conf would take precedence over the variable, so the file
 # carries only what does not depend on the task size.
-ENV SPARK_DRIVER_MEMORY=11g
+ENV SPARK_DRIVER_MEMORY=9g
 
+# zstd rather than the default lz4 for shuffle files, because on Cloud Run /tmp is memory:
+# it shrank the depth step's 3.3 GiB of shuffle files to 0.6 GiB on 2026-09-19 (design doc
+# ADR-029). It pays off only beside the smaller heap above: alone, the heap grew into the room.
 RUN CONF_DIR="$(python -c 'import pyspark, os; print(os.path.join(os.path.dirname(pyspark.__file__), "conf"))')" \
     && mkdir -p "$CONF_DIR" \
-    && printf 'spark.driver.maxResultSize 2g\n' > "$CONF_DIR/spark-defaults.conf"
+    && printf 'spark.driver.maxResultSize 2g\nspark.io.compression.codec zstd\n' > "$CONF_DIR/spark-defaults.conf"
 
 COPY . ./silver/
 
