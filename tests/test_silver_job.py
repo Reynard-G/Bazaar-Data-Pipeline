@@ -15,7 +15,7 @@ from tests.builders import (
     write_items,
 )
 
-from silver.job import TABLES, _day_of, build_silver, plan_run
+from silver.job import TABLES, _day_of, build_silver, completion_record, plan_run
 
 BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
@@ -91,6 +91,26 @@ def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day
 
     assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
     assert plan.day == date(2026, 9, 19)
+
+
+def test_the_completion_record_carries_the_counts_and_the_measured_memory():
+    # The line the rejects alert matches on, now also the exact memory peak: Cloud Run's own
+    # metric samples once a minute and misses this job's two-minute peak.
+    record = completion_record(
+        date(2026, 9, 19), 528.24, {"quotes": 9378993, "rejects": 0},
+        {"memory_peak_gib": 13.6, "shmem_at_peak_gib": 4.0},
+    )
+
+    assert record == {
+        "severity": "INFO",
+        "message": "silver build complete",
+        "date": "2026-09-19",
+        "elapsed_seconds": 528.2,
+        "quotes": 9378993,
+        "rejects": 0,
+        "memory_peak_gib": 13.6,
+        "shmem_at_peak_gib": 4.0,
+    }
 
 
 def a_second_day_of_bronze(root):

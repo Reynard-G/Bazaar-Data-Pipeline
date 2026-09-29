@@ -21,6 +21,7 @@ from silver.bronze import read_staged, stage_bronze
 from silver.checks import check_level_order, check_quotes
 from silver.depth import encode_depth
 from silver.election import ElectionRead, empty_election, read_election
+from silver.memory import MemoryProbe
 from silver.products import build_product_dimension, read_items
 from silver.quotes import encode_quotes
 from silver.snapshots import encode_snapshots
@@ -215,8 +216,22 @@ def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPla
     )
 
 
+def completion_record(day: date, elapsed_seconds: float, counts: dict[str, int], memory: dict) -> dict:
+    return {
+        "severity": "INFO",
+        "message": "silver build complete",
+        "date": day.isoformat(),
+        "elapsed_seconds": round(elapsed_seconds, 1),
+        **counts,
+        **memory,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     plan = plan_run(argv)
+    # Started before the JVM so the peak covers the whole container, not just the build.
+    probe = MemoryProbe()
+    probe.start()
     spark = (
         SparkSession.builder.appName("bazaar-silver")
         .master(os.environ.get("SPARK_MASTER", "local[*]"))
@@ -245,17 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     finally:
         spark.stop()
 
-    print(
-        json.dumps(
-            {
-                "severity": "INFO",
-                "message": "silver build complete",
-                "date": plan.day.isoformat(),
-                "elapsed_seconds": round(time.monotonic() - started, 1),
-                **counts,
-            }
-        )
-    )
+    print(json.dumps(completion_record(plan.day, time.monotonic() - started, counts, probe.stop())))
     return 0
 
 
