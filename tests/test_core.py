@@ -1,7 +1,8 @@
 import gzip
 import json
 from datetime import datetime, timezone
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,7 @@ from tests.servers import request, running
 
 from collector.__main__ import CollectorHandler, CollectorHTTPServer, main, make_fanout
 from collector.core import FetchRecord, Outcome, collect_once, emit_json
-from collector.fetch import FetchError, FetchResult, HttpFetcher
+from collector.fetch import DEFAULT_TIMEOUT, FetchError, FetchResult, HttpFetcher
 from collector.sinks import LocalSink
 from collector.sources import SOURCES
 
@@ -304,6 +305,38 @@ def test_http_fetcher_retries_a_503_and_returns_the_last_response(failures, stat
 
     assert attempts == 3
     assert (result.status, result.body) == (status, body)
+
+
+def test_http_fetcher_does_not_retry_a_read_timeout():
+    """A hung source is tried once: in an outage the timeout repeats on every retry, and the
+    next scheduled fetch, 20 s later, is the real retry. Retrying stacked three timeouts into
+    one request, far past Cloud Run's limit."""
+    attempts = 0
+
+    class HungHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            nonlocal attempts
+            attempts += 1
+            time.sleep(1.0)
+
+        def log_message(self, format, *args):
+            pass
+
+    with running(ThreadingHTTPServer(("127.0.0.1", 0), HungHandler)) as port:
+        fetcher = HttpFetcher(user_agent="test-agent", timeout=(1.0, 0.2), retries=2, backoff_factor=0.0)
+        with pytest.raises(FetchError, match="ReadTimeout"):
+            fetcher.get(f"http://127.0.0.1:{port}/")
+        time.sleep(0.5)
+
+    assert attempts == 1
+
+
+def test_one_hung_attempt_ends_inside_cloud_runs_request_timeout():
+    # Cloud Run ends a collect request at 30 s (RUNBOOK). A fetch that outlives it leaves a
+    # bare 504 with no logged reason, which is how 178 requests ended in Hypixel's 2026-09-29
+    # outage, and bills the full 30 s.
+    connect, read = DEFAULT_TIMEOUT
+    assert connect + read < 30
 
 
 def test_no_fetch_log_object_is_written_when_logging_is_the_system_of_record(tmp_path):

@@ -14,6 +14,12 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 
+# (connect, read) seconds. Cloud Run ends a request at 30 s, and a fetch that outlives it
+# leaves a bare 504 with no logged reason. The slowest successful fetch of 33,525 between
+# 2026-09-23 and 09-30 took 8.4 s, so 15 s still waits out a slow Hypixel.
+DEFAULT_TIMEOUT = (3.0, 15.0)
+
+
 class FetchError(Exception):
     """The request never produced an HTTP response (DNS failure, refused connection, timeout)."""
 
@@ -34,12 +40,16 @@ class HttpFetcher:
     def __init__(
         self,
         user_agent: str,
-        timeout: tuple[float, float] = (5.0, 20.0),  # (connect, read) seconds
+        timeout: tuple[float, float] = DEFAULT_TIMEOUT,
         retries: int = 2,
         backoff_factor: float = 1.0,
     ) -> None:
         retry = Retry(
             total=retries,
+            # A read timeout repeats for as long as the source is down, so retrying one only
+            # stacks timeouts; the next scheduled fetch is the real retry. Refused
+            # connections, 429 and 5xx fail fast and are still retried.
+            read=0,
             backoff_factor=backoff_factor,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset({"GET"}),
