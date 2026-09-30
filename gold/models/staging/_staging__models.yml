@@ -1,0 +1,51 @@
+models:
+  - name: stg_quotes
+    description: >
+      silver.quotes, one row per (source_timestamp, product_id). Hypixel's names are
+      inverted: best_sell_* is the cheapest sell offer, which an instant buy fills, and
+      best_buy_* the dearest buy order, which an instant sell fills. Filter on dt: the view
+      keeps silver's partition requirement.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(source_timestamp AS STRING))"
+    columns:
+      - name: best_sell_price
+        description: Lowest sell offer, from buy_summary[0]. NULL when there are no sell offers, never 0.
+      - name: best_buy_price
+        description: Highest buy order, from sell_summary[0]. NULL when there are no buy orders, never 0.
+      - name: is_crossed
+        description: Best sell offer below best buy order, a glitch rather than a market state. False when a side is empty.
+      - name: quick_buy_moving_week
+        description: >
+          Hypixel's instant buys over the past week, which consume sell offers. Old volume
+          leaves it in half-hourly roll-off batches, so a fall is not a trade (ADR-023).
+      - name: quick_sell_moving_week
+        description: Hypixel's instant sells over the past week, which consume buy orders.
+
+  - name: stg_snapshots
+    description: One row per stored book. gap_before_seconds is NULL for a day's first snapshot.
+    columns:
+      - name: source_timestamp
+        data_tests: [unique, not_null]
+
+  - name: stg_dim_products
+    description: >
+      Product attributes as of each dt, one row per product per catalogue version. Read one
+      dt, never the whole table, and join to it with a LEFT JOIN: 53% of traded products have
+      no catalogue entry (is_bazaar_native).
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(valid_from AS STRING))"
+
+  - name: stg_election_perks
+    description: >
+      One row per perk in force per hourly election payload, for mayor and minister. A role
+      holding no perks, such as Mayor Nancy, has one row with a NULL perk_name. There are no
+      rows before 2026-09-27 05:03:10 UTC; the seed mayor_terms_before_collection covers that
+      time.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(CAST(source_timestamp AS STRING), '|', role, '|', COALESCE(perk_name, ''))"
