@@ -1,0 +1,97 @@
+seeds:
+  - name: perk_effects
+    description: >
+      Every perk seen in the election resource, and every perk known to change trading, with
+      its effect. A multiplier of 1 means the perk was reviewed and does not touch that rule;
+      NULL means an effect is stated but not quantified, as with Aura's Fundraising. A perk
+      missing from this seed is unreviewed, and the regime counts NULL and missing alike as x1
+      with basis 'assumed_base' (design doc 3.3.4). Keyed by perk name, never by candidate:
+      Diaz's terms do not always carry Shopping Spree.
+    config:
+      column_types:
+        perk_name: string
+        candidate_name: string
+        bazaar_tax_multiplier: float64
+        npc_buy_limit_multiplier: float64
+        source: string
+        verified_on: date
+    columns:
+      - name: perk_name
+        data_tests: [unique, not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: verified_on
+        data_tests: [not_null]
+
+  - name: trading_rules
+    description: >
+      Bazaar and NPC rules that price or cap a flip, one row per rule per interval
+      [valid_from, valid_to), with valid_to NULL while in force. valid_from is the patch date
+      where a patch dates the rule, otherwise 2026-09-18, the first day collected. The NPC sell
+      cap was 200,000,000 coins before 2025-10-15; no computed day precedes that, so it has
+      no row. Only the sale is taxed, at (bazaar_tax_rate - bazaar_flipper_tax_reduction_per_level
+      x the Flipper level) x the perks' multipliers.
+    config:
+      column_types:
+        rule_name: string
+        value: numeric
+        unit: string
+        valid_from: date
+        valid_to: date
+        source: string
+        verified_on: date
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(rule_name, '|', CAST(valid_from AS STRING))"
+    columns:
+      - name: value
+        data_tests: [not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: source
+        data_tests: [not_null]
+      - name: verified_on
+        data_tests: [not_null]
+
+  - name: mayor_terms_before_collection
+    description: >
+      The trading regime before the first stored election payload (2026-09-27 05:03:10.415
+      UTC), one row per term [valid_from, valid_to). Election 513's mayor is unknown, so it
+      keeps the base rates with basis 'assumed_base'. boundary_source describes valid_from.
+    config:
+      column_types:
+        valid_from: timestamp
+        valid_to: timestamp
+        election_year: int64
+        mayor_name: string
+        minister_name: string
+        bazaar_tax_multiplier: float64
+        npc_buy_limit_multiplier: float64
+        tax_basis: string
+        npc_limit_basis: string
+        boundary_source: string
+        source: string
+        verified_on: date
+    columns:
+      - name: election_year
+        data_tests: [unique, not_null]
+      - name: valid_from
+        data_tests: [not_null]
+      - name: valid_to
+        data_tests: [not_null]
+      - name: tax_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['reviewed', 'assumed_base']
+      - name: npc_limit_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['reviewed', 'assumed_base']
+      - name: boundary_source
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['calendar', 'observed']

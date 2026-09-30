@@ -49,3 +49,15 @@ models:
       - unique:
           arguments:
             column_name: "CONCAT(CAST(source_timestamp AS STRING), '|', role, '|', COALESCE(perk_name, ''))"
+    columns:
+      - name: perk_name
+        description: >
+          One perk. A perk not listed in perk_effects counts as x1 with basis 'assumed_base';
+          the warning here asks for it to be reviewed and added.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('perk_effects')
+                field: perk_name
+              config:
+                severity: warn

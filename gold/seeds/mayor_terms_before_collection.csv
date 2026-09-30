@@ -1,0 +1,4 @@
+valid_from,valid_to,election_year,mayor_name,minister_name,bazaar_tax_multiplier,npc_buy_limit_multiplier,tax_basis,npc_limit_basis,boundary_source,source,verified_on
+2026-09-14 11:15:00,2026-09-19 15:15:00,513,,,1,1,assumed_base,assumed_base,calendar,Mayor not found in the wiki's election results or the elections tracker,2026-09-28
+2026-09-19 15:15:00,2026-09-24 19:15:00,514,Aatrox,Marina,1,1,reviewed,reviewed,calendar,Election resource checked live 2026-09-23; no Aatrox or Marina perk touches trading per their wiki pages,2026-09-30
+2026-09-24 19:15:00,2026-09-27 05:03:10.415,515,Diaz,Cole,1,1,reviewed,reviewed,calendar,Stored payloads from 2026-09-27 05:03 UTC show Volume Trading and Long Term Investment (Diaz) and Mining Fiesta (Cole),2026-09-30
