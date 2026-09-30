@@ -1,0 +1,70 @@
+sources:
+  - name: silver
+    description: >
+      BigLake external tables over the lake's silver/ prefix, created by
+      infra/bigquery/silver_external_tables.sql rather than dbt. Every query needs a filter on
+      dt, the day partition; the tables refuse any other. Column meanings are documented on the
+      staging models.
+    schema: silver
+    tables:
+      - name: quotes
+        description: Top of book per product per snapshot, one row per (source_timestamp, product_id).
+        config:
+          loaded_at_field: source_timestamp
+          # Silver builds the previous day at 01:00 UTC, so when all is well the newest
+          # snapshot is at most about 25 hours old. This is for alerting; the day gate is
+          # tests/silver/quotes_day_is_complete.sql.
+          freshness:
+            warn_after: {count: 26, period: hour}
+            error_after: {count: 50, period: hour}
+            filter: "dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY)"
+        columns:
+          - name: source_timestamp
+            data_tests: [not_null]
+          - name: product_id
+            data_tests: [not_null]
+          - name: is_crossed
+            data_tests: [not_null]
+      - name: depth
+        description: >
+          The order book, delta encoded: one row per (product_id, side, depth_level,
+          valid_from), partitioned by dt and hr. Read from Phase 4b.
+        columns:
+          - name: side
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ['BUY', 'SELL']
+      - name: snapshots
+        description: One row per stored book.
+        columns:
+          - name: source_timestamp
+            data_tests: [not_null]
+      - name: dim_products
+        description: Product attributes per catalogue version, rebuilt for each dt.
+        columns:
+          - name: product_id
+            data_tests: [not_null]
+          - name: is_bazaar_native
+            data_tests: [not_null]
+      - name: exceptions
+        description: Book anomalies the silver build routes aside.
+        columns:
+          - name: exception_type
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ['LEVEL_ORDER', 'CROSSED_BOOK', 'ZERO_VOLUME']
+      - name: election
+        description: One row per perk in force per hourly election payload.
+        columns:
+          - name: source_timestamp
+            data_tests: [not_null]
+          - name: role
+            data_tests:
+              - not_null
+              - accepted_values:
+                  arguments:
+                    values: ['MAYOR', 'MINISTER']
