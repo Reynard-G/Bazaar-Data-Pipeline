@@ -29,3 +29,9 @@ deploy.env.sh
 AGENTS.md
 CLAUDE.md
 docs/
+
+# dbt
+gold/target/
+gold/dbt_packages/
+gold/logs/
+gold/.user.yml

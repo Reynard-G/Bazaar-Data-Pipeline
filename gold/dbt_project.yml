@@ -1,0 +1,37 @@
+name: bazaar_gold
+version: "1.0.0"
+profile: bazaar_gold
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # The UTC day a run builds and tests. No default on purpose: see macros/run_day.sql.
+  day: null
+  # A day counts as complete when its last snapshot falls this close to midnight.
+  day_end_tolerance_seconds: 600
+  # How long after the calendar's predicted term start the election resource may still show
+  # the outgoing mayor (design doc 3.3.4).
+  calendar_tolerance_seconds: 3600
+  # Reynard's Bazaar Flipper account upgrade, 0 to 2.
+  bazaar_flipper_level: 0
+
+models:
+  bazaar_gold:
+    staging:
+      +schema: staging
+      +materialized: view
+
+seeds:
+  bazaar_gold:
+    +schema: staging
+
+data_tests:
+  bazaar_gold:
+    # Every silver table refuses a query without a dt filter, so every generic test on a source
+    # or a staging view reads only the day being built. Singular tests filter for themselves.
+    staging:
+      +where: "dt = __day__"
