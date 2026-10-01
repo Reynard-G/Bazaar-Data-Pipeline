@@ -27,4 +27,7 @@ gold/.venv/bin/dbt build --target prod --vars '{day: "2026-09-28"}'
 ```
 
 Every run names the UTC day it builds. A day that silver has not finished fails
-`quotes_day_is_complete`, and everything downstream of it is skipped.
+`quotes_day_is_complete`, and every staging view, with everything built on them, is
+skipped. The gate is a test on `silver.quotes`, so it runs only when the selection includes
+that source: build the whole project or select `source:silver+`. A selection such as
+`--select stg_quotes+` leaves the gate out and builds whatever day it is given.
