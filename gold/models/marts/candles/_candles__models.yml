@@ -25,3 +25,15 @@ models:
                 values: ['exact', 'lower_bound', 'unknown']
       - name: sample_count
         data_tests: [not_null]
+  - name: gold_quote_candles_1h
+    description: Hourly candles rolled up from gold_quote_candles_1m, with the same columns. Design doc 3.3.5.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
+  - name: gold_quote_candles_1d
+    description: Daily candles rolled up from gold_quote_candles_1m, with the same columns. Design doc 3.3.5.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
