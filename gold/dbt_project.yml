@@ -18,8 +18,9 @@ vars:
   calendar_tolerance_seconds: 3600
   # Reynard's Bazaar Flipper account upgrade, 0 to 2.
   bazaar_flipper_level: 0
-  # A snapshot in which at least this many products' weekly totals fall opens a roll-off
-  # window. Every window measured on 2026-09-21 peaked at 378 or more; nothing else passed 6.
+  # A cluster of falls is a roll-off window once one of its snapshots has at least this many
+  # products' weekly totals falling. Every window on 2026-09-21 peaked at 418 or more; no other
+  # snapshot passed 6.
   rolloff_open_products: 20
   # A roll-off window closes this long after its last fall.
   rolloff_quiet_seconds: 120
