@@ -178,10 +178,9 @@ unit_tests:
 
   - name: regime_predicts_a_term_not_yet_observed
     description: >
-      Review Focus 1. Building 2026-09-29: the last payload is 515 at 23:08 and 516's
-      calendar start, 23:15, falls inside the day. A predicted interval opens there with an
-      unknown mayor and the base rates. The 516 payload of 09-30 lies after the day and is
-      ignored.
+      Review Focus 1. Building 2026-09-29 before any 516 payload is stored: the last payload
+      is 515 at 23:08 and 516's calendar start, 23:15, falls inside the day. A predicted
+      interval opens there with an unknown mayor and the base rates.
     model: int_trading_regime
     overrides:
       vars: {day: "2026-09-29"}
@@ -190,7 +189,6 @@ unit_tests:
         rows:
           - {source_timestamp: "2026-09-29 22:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
           - {source_timestamp: "2026-09-29 23:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
-          - {source_timestamp: "2026-09-30 00:08:10", election_year: 516, role: MAYOR, candidate_name: Diana, perk_name: Pet XP Buff, dt: "2026-09-30"}
       - input: ref('perk_effects')
         rows: *perk_effects
       - input: ref('mayor_terms_before_collection')
@@ -250,3 +248,52 @@ unit_tests:
         - {valid_from: "2026-09-19 15:15:00", valid_to: "2026-09-24 19:15:00", election_year: 514, bazaar_tax_rate: 0.0125, tax_basis: reviewed, state_source: seed, boundary_source: calendar, boundary_uncertainty_seconds: 0}
         - {valid_from: "2026-09-24 19:15:00", valid_to: "2026-09-27 05:03:10.415", election_year: 515, bazaar_tax_rate: 0.0125, tax_basis: reviewed, state_source: seed, boundary_source: calendar, boundary_uncertainty_seconds: 0}
         - {valid_from: "2026-09-27 05:03:10.415", valid_to: null, election_year: 515, bazaar_tax_rate: 0.0125, tax_basis: reviewed, state_source: observed, boundary_source: collection_start, boundary_uncertainty_seconds: null}
+
+  - name: regime_reads_payloads_after_the_day_built
+    description: >
+      Building 2026-09-29 once the first 516 payload of 09-30 is stored: the regime reads
+      every stored payload, so 516 is observed and placed on the calendar at 23:15 rather than
+      predicted. The tax in force at an instant is a fact of that instant.
+    model: int_trading_regime
+    overrides:
+      vars: {day: "2026-09-29"}
+    given:
+      - input: ref('stg_election_perks')
+        rows:
+          - {source_timestamp: "2026-09-29 22:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
+          - {source_timestamp: "2026-09-29 23:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
+          - {source_timestamp: "2026-09-30 00:08:10", election_year: 516, role: MAYOR, candidate_name: Diana, perk_name: Pet XP Buff, dt: "2026-09-30"}
+      - input: ref('perk_effects')
+        rows: *perk_effects
+      - input: ref('mayor_terms_before_collection')
+        rows: []
+      - input: ref('trading_rules')
+        rows: *trading_rules
+    expect:
+      rows:
+        - {valid_from: "2026-09-29 22:08:10", valid_to: "2026-09-29 23:15:00", election_year: 515, mayor_name: Diaz, state_source: observed, boundary_source: collection_start}
+        - {valid_from: "2026-09-29 23:15:00", valid_to: null, election_year: 516, mayor_name: Diana, state_source: observed, boundary_source: calendar}
+
+  - name: regime_rebuilt_for_an_old_day_still_predicts_the_latest_term
+    description: >
+      Rebuilding 2026-09-21 when the latest stored payload is 515 at 23:08 on 09-29: the
+      regime still runs to the end of that payload's day, so the predicted 516 term from 23:15
+      survives the rebuild instead of 515 staying open.
+    model: int_trading_regime
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_election_perks')
+        rows:
+          - {source_timestamp: "2026-09-29 22:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
+          - {source_timestamp: "2026-09-29 23:08:10", election_year: 515, role: MAYOR, candidate_name: Diaz, perk_name: Volume Trading, dt: "2026-09-29"}
+      - input: ref('perk_effects')
+        rows: *perk_effects
+      - input: ref('mayor_terms_before_collection')
+        rows: []
+      - input: ref('trading_rules')
+        rows: *trading_rules
+    expect:
+      rows:
+        - {valid_from: "2026-09-29 22:08:10", valid_to: "2026-09-29 23:15:00", election_year: 515, mayor_name: Diaz, state_source: observed, boundary_source: collection_start}
+        - {valid_from: "2026-09-29 23:15:00", valid_to: null, election_year: 516, mayor_name: null, state_source: predicted, boundary_source: calendar}

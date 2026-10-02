@@ -3,11 +3,12 @@
     force, and their effect on the Bazaar tax and the NPC buy limit (design doc 3.3.4,
     ADR-026). valid_to is NULL for the interval still in force.
 
-    Rebuilt whole on every run from every election payload up to the end of the day built, so
-    a backfill of day D sees no later payload. The payloads decide the state. The calendar only
-    places a term change that two payloads bracket, and predicts the next term when its start
-    falls after the last payload but within the day, until a payload shows who holds it. The
-    seed covers the time before the first stored payload.
+    Rebuilt whole on every run from every stored election payload, so rebuilding an old day
+    leaves the table current. The tax in force at an instant is a fact of that instant, so a
+    payload stored later may sharpen a past interval. The payloads decide the state. The
+    calendar only places a term change that two payloads bracket, and predicts the next term
+    when its start falls after the last payload, until a payload shows who holds it. The seed
+    covers the time before the first stored payload.
 #}
 {% set day_end = 'TIMESTAMP(DATE_ADD(' ~ run_day() ~ ', INTERVAL 1 DAY))' %}
 
@@ -27,7 +28,8 @@ WITH payload_perks AS (
   FROM {{ ref('stg_election_perks') }} AS perks
   LEFT JOIN {{ ref('perk_effects') }} AS effects
     ON perks.perk_name = effects.perk_name
-  WHERE perks.dt <= {{ run_day() }}
+  -- Every stored payload. Silver refuses a read without a filter on dt.
+  WHERE perks.dt <= CURRENT_DATE()
 ),
 
 payload_states AS (
@@ -45,6 +47,17 @@ payload_states AS (
     IF(LOGICAL_AND(npc_reviewed), 'reviewed', 'assumed_base') AS npc_limit_basis
   FROM payload_perks
   GROUP BY source_timestamp
+),
+
+-- The regime runs to the end of the day built, or of the latest payload's day if that is
+-- later, so rebuilding an old day keeps the latest term's prediction.
+horizon AS (
+  SELECT
+    GREATEST(
+      {{ day_end }},
+      COALESCE(TIMESTAMP(DATE_ADD(DATE(MAX(source_timestamp)), INTERVAL 1 DAY)), {{ day_end }})
+    ) AS ends_at
+  FROM payload_states
 ),
 
 keyed_states AS (
@@ -149,7 +162,7 @@ segments AS (
     boundary_source,
     IF(boundary_source = 'calendar', 0.0, NULL) AS boundary_uncertainty_seconds
   FROM {{ ref('mayor_terms_before_collection') }}
-  WHERE valid_from < {{ day_end }}
+  WHERE valid_from < (SELECT ends_at FROM horizon)
 
   UNION ALL
 
@@ -168,7 +181,7 @@ segments AS (
     0.0 AS boundary_uncertainty_seconds
   FROM (SELECT * FROM observed_states ORDER BY first_seen_at DESC LIMIT 1)
   WHERE {{ skyblock_term_start('election_year + 1') }} > last_seen_at
-    AND {{ skyblock_term_start('election_year + 1') }} < {{ day_end }}
+    AND {{ skyblock_term_start('election_year + 1') }} < (SELECT ends_at FROM horizon)
 ),
 
 intervals AS (
