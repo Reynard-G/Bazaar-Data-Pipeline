@@ -1,0 +1,232 @@
+{
+  "uid": "bazaar-product",
+  "title": "Bazaar: Product",
+  "description": "Dashboard B (design doc 3.4.1), preview from the 4.3 candles. Reads gold only, through the bazaar-bigquery data source.",
+  "tags": ["bazaar", "gold"],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "time": {"from": "now-3d", "to": "now"},
+  "templating": {
+    "list": [
+      {
+        "name": "product",
+        "label": "Product",
+        "type": "query",
+        "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+        "definition": "SELECT DISTINCT product_id FROM `gold.gold_quote_candles_1d` WHERE dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) ORDER BY product_id",
+        "query": {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT DISTINCT product_id FROM `gold.gold_quote_candles_1d` WHERE dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) ORDER BY product_id",
+          "refId": "product"
+        },
+        "refresh": 1,
+        "sort": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {"text": "BOOSTER_COOKIE", "value": "BOOSTER_COOKIE"}
+      },
+      {
+        "name": "grain",
+        "label": "Candle",
+        "type": "custom",
+        "query": "1m,1h,1d",
+        "current": {"text": "1h", "value": "1h"},
+        "options": [
+          {"text": "1m", "value": "1m", "selected": false},
+          {"text": "1h", "value": "1h", "selected": true},
+          {"text": "1d", "value": "1d", "selected": false}
+        ],
+        "multi": false,
+        "includeAll": false
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Last gold day",
+      "description": "Gold is built once a day, so every panel ends at this UTC day.",
+      "gridPos": {"x": 0, "y": 0, "w": 4, "h": 4},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT FORMAT_DATE('%Y-%m-%d', MAX(dt)) AS last_gold_day\nFROM `gold.gold_quote_candles_1d`\nWHERE dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 30 DAY)"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": false},
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "text",
+      "title": "Reading this dashboard",
+      "gridPos": {"x": 4, "y": 0, "w": 20, "h": 4},
+      "options": {
+        "mode": "markdown",
+        "content": "Top of book per 20-second snapshot, in UTC. An empty side is a gap, never 0. **Volume** comes from the change in Hypixel's weekly totals: green is exact; orange is a lower bound, where a roll-off window or a collection gap of 30 minutes or more overlaps the bucket, so at least that much traded. Hourly and daily buckets always contain a roll-off window, so their volume is always a lower bound."
+      }
+    },
+    {
+      "id": 3,
+      "type": "candlestick",
+      "title": "Best sell offer (the instant-buy price), ${grain}",
+      "gridPos": {"x": 0, "y": 4, "w": 12, "h": 10},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_open AS open,\n  best_sell_high AS high,\n  best_sell_low AS low,\n  best_sell_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1}, "overrides": []},
+      "options": {
+        "mode": "candles",
+        "candleStyle": "candles",
+        "colorStrategy": "open-close",
+        "colors": {"up": "green", "down": "red"},
+        "includeAllFields": false,
+        "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}
+      }
+    },
+    {
+      "id": 4,
+      "type": "candlestick",
+      "title": "Best buy order (the instant-sell price), ${grain}",
+      "gridPos": {"x": 12, "y": 4, "w": 12, "h": 10},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_buy_open AS open,\n  best_buy_high AS high,\n  best_buy_low AS low,\n  best_buy_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1}, "overrides": []},
+      "options": {
+        "mode": "candles",
+        "candleStyle": "candles",
+        "colorStrategy": "open-close",
+        "colors": {"up": "green", "down": "red"},
+        "includeAllFields": false,
+        "legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Instant buys (consume sell offers), ${grain}",
+      "gridPos": {"x": 0, "y": 14, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_buy_volume_basis = 'exact', instant_buy_volume, NULL) AS exact,\n  IF(instant_buy_volume_basis = 'lower_bound', instant_buy_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 1, "stacking": {"mode": "normal", "group": "A"}, "spanNulls": false}
+        },
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "exact"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]},
+          {"matcher": {"id": "byName", "options": "lower_bound"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}, {"id": "displayName", "value": "lower bound (at least)"}]}
+        ]
+      },
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Instant sells (fill buy orders), ${grain}",
+      "gridPos": {"x": 12, "y": 14, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_sell_volume_basis = 'exact', instant_sell_volume, NULL) AS exact,\n  IF(instant_sell_volume_basis = 'lower_bound', instant_sell_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 1, "stacking": {"mode": "normal", "group": "A"}, "spanNulls": false}
+        },
+        "overrides": [
+          {"matcher": {"id": "byName", "options": "exact"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "green"}}]},
+          {"matcher": {"id": "byName", "options": "lower_bound"}, "properties": [{"id": "color", "value": {"mode": "fixed", "fixedColor": "orange"}}, {"id": "displayName", "value": "lower bound (at least)"}]}
+        ]
+      },
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Spread at close (sell offer minus buy order), ${grain}",
+      "description": "Before tax. NULL when either side is empty.",
+      "gridPos": {"x": 0, "y": 22, "w": 12, "h": 7},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_close - best_buy_close AS spread\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Snapshots per bucket, ${grain}",
+      "description": "A collection gap lowers both lines; a product missing from snapshots lowers only its own.",
+      "gridPos": {"x": 12, "y": 22, "w": 12, "h": 7},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  bucket_start AS time,\n  sample_count AS product,\n  market_snapshot_count AS market\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}}
+    }
+  ]
+}
