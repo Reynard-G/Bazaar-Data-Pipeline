@@ -40,6 +40,10 @@ models:
         +incremental_strategy: insert_overwrite
         +partition_by: {field: dt, data_type: date}
         +on_schema_change: fail
+        # --full-refresh would rebuild the whole table from the one day's SQL and lose every
+        # other day. A deliberate schema change means dropping the table by hand and
+        # backfilling.
+        +full_refresh: false
     marts:
       +schema: gold
       +materialized: incremental
@@ -47,6 +51,7 @@ models:
       +partition_by: {field: dt, data_type: date}
       +cluster_by: [product_id]
       +on_schema_change: fail
+      +full_refresh: false
 
 seeds:
   bazaar_gold:
