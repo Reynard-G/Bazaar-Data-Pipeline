@@ -1,0 +1,45 @@
+unit_tests:
+  - name: minute_candles_from_quotes
+    description: >
+      Product A: OHLC from three snapshots, and a snapshot at exactly 12:01:00 in the next
+      bucket. Its first interval is unknown, so the minute's volume is a lower bound.
+      Product B: no sell offers all minute, so its sell side is NULL, not 0; all its volume is
+      unknown. Product C: a crossed snapshot is left out of prices and counted.
+    model: gold_quote_candles_1m
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 10, best_sell_price: 12, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 11, best_sell_price: 12.5, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 9, best_sell_price: 11.5, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:00", best_buy_price: 9.5, best_sell_price: 11, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 5, best_sell_price: null, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 5.5, best_sell_price: null, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 20, best_sell_price: 21, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 22, best_sell_price: 21.5, is_crossed: true, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 20.5, best_sell_price: 21, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_traded_volume')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:00", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:20", instant_buys: 5, instant_buys_basis: exact, instant_sells: 2, instant_sells_basis: exact, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:40", instant_buys: 7, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:00", instant_buys: 3, instant_buys_basis: exact, instant_sells: 1, instant_sells_basis: lower_bound, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:00", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:20", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:00", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:20", instant_buys: 1, instant_buys_basis: exact, instant_sells: 1, instant_sells_basis: exact, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:40", instant_buys: 2, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-21"}
+      - input: ref('stg_snapshots')
+        rows:
+          - {snapshot_id: 1, source_timestamp: "2026-09-21 12:00:00", dt: "2026-09-21"}
+          - {snapshot_id: 2, source_timestamp: "2026-09-21 12:00:20", dt: "2026-09-21"}
+          - {snapshot_id: 3, source_timestamp: "2026-09-21 12:00:40", dt: "2026-09-21"}
+          - {snapshot_id: 4, source_timestamp: "2026-09-21 12:01:00", dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: A, bucket_start: "2026-09-21 12:00:00", best_buy_open: 10, best_buy_high: 11, best_buy_low: 9, best_buy_close: 9, best_sell_open: 12, best_sell_high: 12.5, best_sell_low: 11.5, best_sell_close: 11.5, crossed_count: 0, instant_buy_volume: 12, instant_buy_volume_basis: lower_bound, instant_sell_volume: 2, instant_sell_volume_basis: lower_bound, sample_count: 3, market_snapshot_count: 3}
+        - {product_id: A, bucket_start: "2026-09-21 12:01:00", best_buy_open: 9.5, best_buy_high: 9.5, best_buy_low: 9.5, best_buy_close: 9.5, best_sell_open: 11, best_sell_high: 11, best_sell_low: 11, best_sell_close: 11, crossed_count: 0, instant_buy_volume: 3, instant_buy_volume_basis: exact, instant_sell_volume: 1, instant_sell_volume_basis: lower_bound, sample_count: 1, market_snapshot_count: 1}
+        - {product_id: B, bucket_start: "2026-09-21 12:00:00", best_buy_open: 5, best_buy_high: 5.5, best_buy_low: 5, best_buy_close: 5.5, best_sell_open: null, best_sell_high: null, best_sell_low: null, best_sell_close: null, crossed_count: 0, instant_buy_volume: null, instant_buy_volume_basis: unknown, instant_sell_volume: null, instant_sell_volume_basis: unknown, sample_count: 2, market_snapshot_count: 3}
+        - {product_id: C, bucket_start: "2026-09-21 12:00:00", best_buy_open: 20, best_buy_high: 20.5, best_buy_low: 20, best_buy_close: 20.5, best_sell_open: 21, best_sell_high: 21, best_sell_low: 21, best_sell_close: 21, crossed_count: 1, instant_buy_volume: 3, instant_buy_volume_basis: lower_bound, instant_sell_volume: 1, instant_sell_volume_basis: lower_bound, sample_count: 3, market_snapshot_count: 3}
