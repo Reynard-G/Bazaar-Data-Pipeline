@@ -46,6 +46,9 @@ models:
         # other day. A deliberate schema change means dropping the table by hand and
         # backfilling.
         +full_refresh: false
+    dimensions:
+      +schema: gold
+      +materialized: table
     marts:
       +schema: gold
       +materialized: incremental

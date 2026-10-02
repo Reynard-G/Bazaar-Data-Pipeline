@@ -1,0 +1,20 @@
+models:
+  - name: gold_products
+    description: >
+      One row per product ever listed, with a display name for dashboards. Catalogue
+      attributes come from the newest dim_products partition the product appears in. The
+      53% of products with no catalogue entry get a name derived from the ID, which can
+      differ from the in-game name. Design doc 3.4.1.
+    columns:
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: display_name
+        description: The catalogue name, or one derived from the ID; a name two products share carries the ID in brackets.
+        data_tests: [unique, not_null]
+      - name: name_source
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['catalogue', 'derived']
+      - name: last_listed_day
+        description: The newest dim_products partition the product appears in.

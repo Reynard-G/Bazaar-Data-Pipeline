@@ -37,3 +37,11 @@ models:
       - unique:
           arguments:
             column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
+    columns:
+      - name: product_id
+        description: Every product traded on the day has a display name in gold_products.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('gold_products')
+                field: product_id

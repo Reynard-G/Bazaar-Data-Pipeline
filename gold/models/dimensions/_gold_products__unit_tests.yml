@@ -1,0 +1,60 @@
+unit_tests:
+  - name: product_names_from_the_catalogue
+    description: >
+      Each product takes the newest partition it appears in, even one no longer listed.
+      Minecraft formatting codes are stripped, and a name two products share carries the ID.
+    model: gold_products
+    given:
+      - input: ref('stg_dim_products')
+        rows:
+          - {product_id: ENCHANTED_SUGAR_CANE, item_name: Enchanted Sugar Cane, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-09-30"}
+          - {product_id: ENCHANTED_SUGAR_CANE, item_name: Enchanted Sugar Cane, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: RENAMED, item_name: Old Name, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-09-30"}
+          - {product_id: RENAMED, item_name: New Name, is_bazaar_native: false, valid_from: "2026-10-01 00:00:00", dt: "2026-10-01"}
+          - {product_id: DELISTED, item_name: Delisted Item, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-09-30"}
+          - {product_id: RED_GIFT, item_name: "§cRed Gift", is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTED_HAY_BALE, item_name: Enchanted Hay Bale, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTED_HAY_BLOCK, item_name: Enchanted Hay Bale, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+    expect:
+      rows:
+        - {product_id: ENCHANTED_SUGAR_CANE, display_name: Enchanted Sugar Cane, name_source: catalogue, last_listed_day: "2026-10-01"}
+        - {product_id: RENAMED, display_name: New Name, name_source: catalogue, last_listed_day: "2026-10-01"}
+        - {product_id: DELISTED, display_name: Delisted Item, name_source: catalogue, last_listed_day: "2026-09-30"}
+        - {product_id: RED_GIFT, display_name: Red Gift, name_source: catalogue, last_listed_day: "2026-10-01"}
+        - {product_id: ENCHANTED_HAY_BALE, display_name: Enchanted Hay Bale (ENCHANTED_HAY_BALE), name_source: catalogue, last_listed_day: "2026-10-01"}
+        - {product_id: ENCHANTED_HAY_BLOCK, display_name: Enchanted Hay Bale (ENCHANTED_HAY_BLOCK), name_source: catalogue, last_listed_day: "2026-10-01"}
+
+  - name: product_names_derived_from_the_id
+    description: >
+      Products with no catalogue entry. Enchantment levels become Roman numerals, up to
+      Feather Falling XX; "of" and "the" stay lowercase inside a name; ultimate enchantments
+      drop the word except Ultimate Wise and Ultimate Jerry; essences and shards take a
+      suffix; anything else is the ID in title case.
+    model: gold_products
+    given:
+      - input: ref('stg_dim_products')
+        rows:
+          - {product_id: ENCHANTMENT_BANE_OF_ARTHROPODS_4, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_LUCK_OF_THE_SEA_6, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_FEATHER_FALLING_20, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_ULTIMATE_FATAL_TEMPO_1, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_ULTIMATE_THE_ONE_5, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_ULTIMATE_WISE_5, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ENCHANTMENT_ULTIMATE_JERRY_3, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: ESSENCE_WITHER, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: SHARD_POWER_DRAGON, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: FACTION_RABBIT_TAN, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: BAZAAR_COOKIE, item_name: null, is_bazaar_native: true, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+    expect:
+      rows:
+        - {product_id: ENCHANTMENT_BANE_OF_ARTHROPODS_4, display_name: Bane of Arthropods IV, name_source: derived}
+        - {product_id: ENCHANTMENT_LUCK_OF_THE_SEA_6, display_name: Luck of the Sea VI, name_source: derived}
+        - {product_id: ENCHANTMENT_FEATHER_FALLING_20, display_name: Feather Falling XX, name_source: derived}
+        - {product_id: ENCHANTMENT_ULTIMATE_FATAL_TEMPO_1, display_name: Fatal Tempo I, name_source: derived}
+        - {product_id: ENCHANTMENT_ULTIMATE_THE_ONE_5, display_name: The One V, name_source: derived}
+        - {product_id: ENCHANTMENT_ULTIMATE_WISE_5, display_name: Ultimate Wise V, name_source: derived}
+        - {product_id: ENCHANTMENT_ULTIMATE_JERRY_3, display_name: Ultimate Jerry III, name_source: derived}
+        - {product_id: ESSENCE_WITHER, display_name: Wither Essence, name_source: derived}
+        - {product_id: SHARD_POWER_DRAGON, display_name: Power Dragon Shard, name_source: derived}
+        - {product_id: FACTION_RABBIT_TAN, display_name: Faction Rabbit Tan, name_source: derived}
+        - {product_id: BAZAAR_COOKIE, display_name: Bazaar Cookie, name_source: derived}

@@ -15,19 +15,19 @@
         "label": "Product",
         "type": "query",
         "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
-        "definition": "SELECT DISTINCT product_id FROM `gold.gold_quote_candles_1d` WHERE dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) ORDER BY product_id",
+        "definition": "SELECT display_name AS __text, product_id AS __value FROM `gold.gold_products` ORDER BY display_name",
         "query": {
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT DISTINCT product_id FROM `gold.gold_quote_candles_1d` WHERE dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 7 DAY) ORDER BY product_id",
+          "rawSql": "SELECT display_name AS __text, product_id AS __value FROM `gold.gold_products` ORDER BY display_name",
           "refId": "product"
         },
         "refresh": 1,
-        "sort": 1,
+        "sort": 0,
         "multi": false,
         "includeAll": false,
-        "current": {"text": "BOOSTER_COOKIE", "value": "BOOSTER_COOKIE"}
+        "current": {"text": "Booster Cookie", "value": "BOOSTER_COOKIE"}
       },
       {
         "name": "grain",
@@ -83,7 +83,7 @@
     {
       "id": 3,
       "type": "candlestick",
-      "title": "Best sell offer (the instant-buy price), ${grain}",
+      "title": "${product:text}: best sell offer (the instant-buy price), ${grain}",
       "gridPos": {"x": 0, "y": 4, "w": 12, "h": 10},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -109,7 +109,7 @@
     {
       "id": 4,
       "type": "candlestick",
-      "title": "Best buy order (the instant-sell price), ${grain}",
+      "title": "${product:text}: best buy order (the instant-sell price), ${grain}",
       "gridPos": {"x": 12, "y": 4, "w": 12, "h": 10},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
