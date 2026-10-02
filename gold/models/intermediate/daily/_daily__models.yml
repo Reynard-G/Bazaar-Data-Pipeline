@@ -11,9 +11,11 @@ models:
   - name: int_traded_volume
     description: >
       Volume traded per product between consecutive snapshots of one day, from Hypixel's weekly
-      totals, each side with its own basis: exact, lower_bound (inside a roll-off window or
-      across a long gap) or unknown (a fall, a missing total, or the day's first snapshot,
-      where the volume is NULL). Design doc 3.3.5, ADR-023.
+      totals. Each row covers the interval (previous snapshot, source_timestamp], so the
+      volume traded up to an instant is in the row ending at it. Each side has its own basis:
+      exact, lower_bound (the interval overlaps a roll-off window or spans a long gap) or
+      unknown (a fall, a missing total, or the day's first snapshot, where the volume is
+      NULL). Design doc 3.3.5, ADR-023.
     data_tests:
       - unique:
           arguments:
