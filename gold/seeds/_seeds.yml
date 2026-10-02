@@ -58,7 +58,8 @@ seeds:
     description: >
       The trading regime before the first stored election payload (2026-09-27 05:03:10.415
       UTC), one row per term [valid_from, valid_to). Election 513's mayor is unknown, so it
-      keeps the base rates with basis 'assumed_base'. boundary_source describes valid_from.
+      keeps the base rates with basis 'assumed_base'. boundary_source describes valid_from:
+      'calendar' for a term start, 'collection_start' for the first day collected.
     config:
       column_types:
         valid_from: timestamp
@@ -94,4 +95,4 @@ seeds:
         data_tests:
           - accepted_values:
               arguments:
-                values: ['calendar', 'observed']
+                values: ['calendar', 'observed', 'collection_start']

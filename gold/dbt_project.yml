@@ -18,12 +18,35 @@ vars:
   calendar_tolerance_seconds: 3600
   # Reynard's Bazaar Flipper account upgrade, 0 to 2.
   bazaar_flipper_level: 0
+  # A snapshot in which at least this many products' weekly totals fall opens a roll-off
+  # window. Every window measured on 2026-09-21 peaked at 378 or more; nothing else passed 6.
+  rolloff_open_products: 20
+  # A roll-off window closes this long after its last fall.
+  rolloff_quiet_seconds: 120
+  # An interval between snapshots at least this long may hide a roll-off batch, so its volume
+  # counts only as a lower bound.
+  volume_gap_lower_bound_seconds: 3600
 
 models:
   bazaar_gold:
     staging:
       +schema: staging
       +materialized: view
+    intermediate:
+      +schema: gold
+      +materialized: table
+      daily:
+        +materialized: incremental
+        +incremental_strategy: insert_overwrite
+        +partition_by: {field: dt, data_type: date}
+        +on_schema_change: fail
+    marts:
+      +schema: gold
+      +materialized: incremental
+      +incremental_strategy: insert_overwrite
+      +partition_by: {field: dt, data_type: date}
+      +cluster_by: [product_id]
+      +on_schema_change: fail
 
 seeds:
   bazaar_gold:
@@ -31,7 +54,13 @@ seeds:
 
 data_tests:
   bazaar_gold:
-    # Every silver table refuses a query without a dt filter, so every generic test on a source
-    # or a staging view reads only the day being built. Singular tests filter for themselves.
+    # Every silver table refuses a query without a dt filter, and every day-partitioned table
+    # should be tested one day at a time, so generic tests on them read only the day built.
+    # Singular tests filter for themselves.
     staging:
+      +where: "dt = __day__"
+    intermediate:
+      daily:
+        +where: "dt = __day__"
+    marts:
       +where: "dt = __day__"
