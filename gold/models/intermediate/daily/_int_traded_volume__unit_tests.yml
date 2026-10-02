@@ -6,12 +6,12 @@ unit_tests:
       - a fall (unknown on that side only);
       - overlapping a roll-off window, even when the interval ends at or after its end, and an
         interval starting exactly at the window's (exclusive) end;
-      - a two-hour gap (a lower bound);
+      - a two-hour gap and a gap of exactly 30 minutes (lower bounds);
       - a 40-second gap, one missed publication (still exact).
       Every product's first snapshot of the day has no interval, so it is unknown.
     model: int_traded_volume
     overrides:
-      vars: {day: "2026-09-21", volume_gap_lower_bound_seconds: 3600}
+      vars: {day: "2026-09-21"}
     given:
       - input: ref('stg_quotes')
         rows:
@@ -27,6 +27,8 @@ unit_tests:
           - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, quick_buy_moving_week: 150, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, quick_buy_moving_week: 130, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 17:00:00", product_id: HALF_HOUR, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 17:30:00", product_id: HALF_HOUR, quick_buy_moving_week: 120, quick_sell_moving_week: 100, dt: "2026-09-21"}
       - input: ref('int_rolloff_windows')
         rows:
           - {window_start: "2026-09-21 12:14:00", window_end: "2026-09-21 12:20:00", peak_falling_products: 500, is_carried_in: false, dt: "2026-09-21"}
@@ -44,6 +46,8 @@ unit_tests:
         - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, interval_seconds: 7200, instant_buys: 50, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
         - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
         - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, interval_seconds: 40, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 17:00:00", product_id: HALF_HOUR, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 17:30:00", product_id: HALF_HOUR, interval_seconds: 1800, instant_buys: 20, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
 
   - name: traded_volume_with_a_missing_weekly_total_is_unknown
     description: Review Focus 3. A NULL weekly total gives NULL and unknown on its side, never 0.

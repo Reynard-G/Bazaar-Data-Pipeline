@@ -24,9 +24,10 @@ vars:
   rolloff_open_products: 20
   # A roll-off window closes this long after its last fall.
   rolloff_quiet_seconds: 120
-  # An interval between snapshots at least this long may hide a roll-off batch, so its volume
-  # counts only as a lower bound.
-  volume_gap_lower_bound_seconds: 3600
+  # An interval between snapshots at least this long spans part of a roll-off batch even when
+  # its falls are hidden, so its volume counts only as a lower bound. The longest stretch
+  # without roll-off on 2026-09-21 was 24.3 minutes.
+  volume_gap_lower_bound_seconds: 1800
 
 models:
   bazaar_gold:
