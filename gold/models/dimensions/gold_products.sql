@@ -9,8 +9,9 @@
 WITH newest AS (
   SELECT
     product_id,
-    -- Strips Minecraft formatting codes, as in RED_GIFT's catalogue name '§cRed Gift'.
-    NULLIF(REGEXP_REPLACE(item_name, r'§.', ''), '') AS item_name,
+    -- Strips Minecraft formatting codes and Hypixel's colour placeholders, as in the catalogue
+    -- names '§cRed Gift' and '%%red%%Volcanic Rock'.
+    NULLIF(REGEXP_REPLACE(item_name, r'§.|%%[a-z_]+%%', ''), '') AS item_name,
     category,
     tier,
     npc_sell_price,

@@ -2,7 +2,8 @@ unit_tests:
   - name: product_names_from_the_catalogue
     description: >
       Each product takes the newest partition it appears in, even one no longer listed.
-      Minecraft formatting codes are stripped, and a name two products share carries the ID.
+      Minecraft formatting codes and Hypixel's %%colour%% placeholders are stripped, and a
+      name two products share carries the ID.
     model: gold_products
     given:
       - input: ref('stg_dim_products')
@@ -13,6 +14,7 @@ unit_tests:
           - {product_id: RENAMED, item_name: New Name, is_bazaar_native: false, valid_from: "2026-10-01 00:00:00", dt: "2026-10-01"}
           - {product_id: DELISTED, item_name: Delisted Item, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-09-30"}
           - {product_id: RED_GIFT, item_name: "§cRed Gift", is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
+          - {product_id: VOLCANIC_ROCK, item_name: "%%red%%Volcanic Rock", is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
           - {product_id: ENCHANTED_HAY_BALE, item_name: Enchanted Hay Bale, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
           - {product_id: ENCHANTED_HAY_BLOCK, item_name: Enchanted Hay Bale, is_bazaar_native: false, valid_from: "2026-09-18 00:00:00", dt: "2026-10-01"}
     expect:
@@ -21,6 +23,7 @@ unit_tests:
         - {product_id: RENAMED, display_name: New Name, name_source: catalogue, last_listed_day: "2026-10-01"}
         - {product_id: DELISTED, display_name: Delisted Item, name_source: catalogue, last_listed_day: "2026-09-30"}
         - {product_id: RED_GIFT, display_name: Red Gift, name_source: catalogue, last_listed_day: "2026-10-01"}
+        - {product_id: VOLCANIC_ROCK, display_name: Volcanic Rock, name_source: catalogue, last_listed_day: "2026-10-01"}
         - {product_id: ENCHANTED_HAY_BALE, display_name: Enchanted Hay Bale (ENCHANTED_HAY_BALE), name_source: catalogue, last_listed_day: "2026-10-01"}
         - {product_id: ENCHANTED_HAY_BLOCK, display_name: Enchanted Hay Bale (ENCHANTED_HAY_BLOCK), name_source: catalogue, last_listed_day: "2026-10-01"}
 
