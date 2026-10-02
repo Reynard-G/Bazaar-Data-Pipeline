@@ -15,14 +15,15 @@
         "label": "Product",
         "type": "query",
         "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
-        "definition": "SELECT display_name AS __text, product_id AS __value FROM `gold.gold_products` ORDER BY display_name",
+        "definition": "SELECT CONCAT(display_name, '|', product_id) AS product FROM `gold.gold_products` ORDER BY display_name",
         "query": {
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT display_name AS __text, product_id AS __value FROM `gold.gold_products` ORDER BY display_name",
+          "rawSql": "SELECT CONCAT(display_name, '|', product_id) AS product FROM `gold.gold_products` ORDER BY display_name",
           "refId": "product"
         },
+        "regex": "/^(?<text>.*)\\|(?<value>[^|]+)$/",
         "refresh": 1,
         "sort": 0,
         "multi": false,
