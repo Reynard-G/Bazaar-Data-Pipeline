@@ -1,0 +1,60 @@
+unit_tests:
+  - name: traded_volume_bases
+    description: >
+      One product per case:
+      - a real exact interval;
+      - a fall (unknown on that side only);
+      - inside a roll-off window, with its exclusive end;
+      - a two-hour gap (a lower bound);
+      - a 40-second gap, one missed publication (still exact).
+      Every product's first snapshot of the day has no interval, so it is unknown.
+    model: int_traded_volume
+    overrides:
+      vars: {day: "2026-09-21", volume_gap_lower_bound_seconds: 3600}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:01.039", product_id: ENCHANTED_SUGAR_CANE, quick_buy_moving_week: 908968, quick_sell_moving_week: 580835, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:21.016", product_id: ENCHANTED_SUGAR_CANE, quick_buy_moving_week: 908987, quick_sell_moving_week: 580835, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: FALLING, quick_buy_moving_week: 1000, quick_sell_moving_week: 500, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: FALLING, quick_buy_moving_week: 900, quick_sell_moving_week: 520, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:13:40", product_id: WINDOWED, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:14:00", product_id: WINDOWED, quick_buy_moving_week: 110, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:20:00", product_id: WINDOWED, quick_buy_moving_week: 115, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:00", product_id: GAPPED, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, quick_buy_moving_week: 150, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, quick_buy_moving_week: 130, quick_sell_moving_week: 100, dt: "2026-09-21"}
+      - input: ref('int_rolloff_windows')
+        rows:
+          - {window_start: "2026-09-21 12:14:00", window_end: "2026-09-21 12:20:00", peak_falling_products: 500, is_carried_in: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {source_timestamp: "2026-09-21 12:00:01.039", product_id: ENCHANTED_SUGAR_CANE, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:00:21.016", product_id: ENCHANTED_SUGAR_CANE, interval_seconds: 19.977, instant_buys: 19, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: FALLING, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: FALLING, interval_seconds: 20, instant_buys: null, instant_buys_basis: unknown, instant_sells: 20, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 12:13:40", product_id: WINDOWED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:14:00", product_id: WINDOWED, interval_seconds: 20, instant_buys: 10, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 12:20:00", product_id: WINDOWED, interval_seconds: 360, instant_buys: 5, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 13:00:00", product_id: GAPPED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, interval_seconds: 7200, instant_buys: 50, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, interval_seconds: 40, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+
+  - name: traded_volume_with_a_missing_weekly_total_is_unknown
+    description: Review Focus 3. A NULL weekly total gives NULL and unknown on its side, never 0.
+    model: int_traded_volume
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 17:00:00", product_id: SPARSE, quick_buy_moving_week: 100, quick_sell_moving_week: null, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 17:00:20", product_id: SPARSE, quick_buy_moving_week: 110, quick_sell_moving_week: null, dt: "2026-09-21"}
+      - input: ref('int_rolloff_windows')
+        rows: []
+    expect:
+      rows:
+        - {source_timestamp: "2026-09-21 17:00:00", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 17:00:20", instant_buys: 10, instant_buys_basis: exact, instant_sells: null, instant_sells_basis: unknown}
