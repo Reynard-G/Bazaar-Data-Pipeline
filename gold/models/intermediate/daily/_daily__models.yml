@@ -1,0 +1,10 @@
+models:
+  - name: int_rolloff_windows
+    description: >
+      Market-wide roll-off windows, [window_start, window_end), in which volume leaving
+      Hypixel's weekly totals can hide trades. Design doc 3.3.5, ADR-023.
+    columns:
+      - name: window_start
+        data_tests: [unique, not_null]
+      - name: window_end
+        data_tests: [not_null]

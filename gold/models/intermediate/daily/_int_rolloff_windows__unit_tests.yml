@@ -1,0 +1,65 @@
+unit_tests:
+  - name: rolloff_window_opens_extends_and_closes
+    description: >
+      Two products falling at 12:00:20 open a window; one more falling 20 s later extends it,
+      and it closes 120 s after that last fall. A lone fall, and a cluster that starts only
+      when 120 s have passed since the previous fall, open nothing.
+    model: int_rolloff_windows
+    overrides:
+      vars: {day: "2026-09-21", rolloff_open_products: 2, rolloff_quiet_seconds: 120}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: A, quick_buy_moving_week: 90, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 95, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: C, quick_buy_moving_week: 99, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:00", product_id: A, quick_buy_moving_week: 89, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 14:00:00", product_id: A, quick_buy_moving_week: 88, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 14:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 94, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 14:02:00", product_id: C, quick_buy_moving_week: 98, quick_sell_moving_week: 100, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {window_start: "2026-09-21 12:00:20", window_end: "2026-09-21 12:02:40", peak_falling_products: 2, is_carried_in: false}
+        - {window_start: "2026-09-21 14:00:00", window_end: "2026-09-21 14:02:00", peak_falling_products: 2, is_carried_in: false}
+
+  - name: rolloff_window_carried_in_from_the_previous_day
+    description: >
+      A fall right after the day's first snapshot is the tail of the previous day's last
+      batch, which this day cannot see, so it is a window though only one product falls.
+    model: int_rolloff_windows
+    overrides:
+      vars: {day: "2026-09-21", rolloff_open_products: 2, rolloff_quiet_seconds: 120}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:20", product_id: A, quick_buy_moving_week: 99, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:20", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {window_start: "2026-09-21 00:00:20", window_end: "2026-09-21 00:02:20", peak_falling_products: 1, is_carried_in: true}
+
+  - name: rolloff_window_opens_after_a_gap_that_hid_the_batch
+    description: >
+      Review Focus 2. A 40-minute collection gap swallows a whole batch; the first snapshot
+      after it shows the batch's net falls and opens the window.
+    model: int_rolloff_windows
+    overrides:
+      vars: {day: "2026-09-21", rolloff_open_products: 2, rolloff_quiet_seconds: 120}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 00:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 15:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 15:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 15:40:00", product_id: A, quick_buy_moving_week: 80, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 15:40:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 70, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {window_start: "2026-09-21 15:40:00", window_end: "2026-09-21 15:42:00", peak_falling_products: 2, is_carried_in: false}
