@@ -1,0 +1,77 @@
+unit_tests:
+  - name: top_of_book_moves_and_tenure
+    description: >
+      An outbid then a retreat on the buy side, an undercut then a retreat on the sell side.
+      Each side's middle run starts and ends with a move, so its 40 s tenure is known; the
+      first run started before the day was seen and the last is still open at the day's end,
+      so both are censored.
+    model: int_top_of_book_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 10, best_sell_price: 19, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 11, best_sell_price: 19, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:00", best_buy_price: 11, best_sell_price: 19.5, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:20", best_buy_price: 10.5, best_sell_price: 19.5, is_crossed: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: A, hour_start: "2026-09-21 12:00:00", buy_outbids: 1, buy_retreats: 1, buy_observed_seconds: 80, buy_completed_runs: 1, buy_censored_runs: 2, buy_top_tenure_median_seconds: 40, sell_undercuts: 1, sell_retreats: 1, sell_observed_seconds: 80, sell_completed_runs: 1, sell_censored_runs: 2, sell_top_tenure_median_seconds: 40}
+
+  - name: top_of_book_ignores_a_gap
+    description: >
+      Review Focus 5. Two snapshots 60 s apart: the price changes on both sides, but the gap
+      exceeds max_bridge_seconds, so no move is counted and no second is observed.
+    model: int_top_of_book_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: B, source_timestamp: "2026-09-21 13:00:00", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 13:01:00", best_buy_price: 11, best_sell_price: 19, is_crossed: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: B, hour_start: "2026-09-21 13:00:00", buy_outbids: 0, buy_retreats: 0, buy_observed_seconds: 0, buy_completed_runs: 0, buy_censored_runs: 2, buy_top_tenure_median_seconds: null, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 0, sell_completed_runs: 0, sell_censored_runs: 2, sell_top_tenure_median_seconds: null}
+
+  - name: top_of_book_skips_empty_and_crossed_snapshots
+    description: >
+      The buy side empties at 14:00:20 and the book crosses at 14:01:00. A price change across
+      either is not a move, the intervals touching them are not observed, and each priced
+      stretch after one starts a censored run.
+    model: int_top_of_book_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: C, source_timestamp: "2026-09-21 14:00:00", best_buy_price: 10, best_sell_price: 12, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 14:00:20", best_buy_price: null, best_sell_price: 12, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 14:00:40", best_buy_price: 11, best_sell_price: 12, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 14:01:00", best_buy_price: 13, best_sell_price: 12.5, is_crossed: true, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 14:01:20", best_buy_price: 11, best_sell_price: 12, is_crossed: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: C, hour_start: "2026-09-21 14:00:00", buy_outbids: 0, buy_retreats: 0, buy_observed_seconds: 0, buy_completed_runs: 0, buy_censored_runs: 3, buy_top_tenure_median_seconds: null, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 40, sell_completed_runs: 0, sell_censored_runs: 2, sell_top_tenure_median_seconds: null}
+
+  - name: top_of_book_run_across_an_hour
+    description: >
+      The buy run that starts with the 15:59:40 outbid ends with the 16:00:20 outbid, so its
+      40 s tenure belongs to 15:00, the hour it starts. Each move and each observed interval
+      belongs to the hour of its later snapshot.
+    model: int_top_of_book_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: D, source_timestamp: "2026-09-21 15:59:20", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: D, source_timestamp: "2026-09-21 15:59:40", best_buy_price: 11, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: D, source_timestamp: "2026-09-21 16:00:00", best_buy_price: 11, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: D, source_timestamp: "2026-09-21 16:00:20", best_buy_price: 12, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: D, hour_start: "2026-09-21 15:00:00", buy_outbids: 1, buy_retreats: 0, buy_observed_seconds: 20, buy_completed_runs: 1, buy_censored_runs: 1, buy_top_tenure_median_seconds: 40, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 20, sell_completed_runs: 0, sell_censored_runs: 1, sell_top_tenure_median_seconds: null}
+        - {product_id: D, hour_start: "2026-09-21 16:00:00", buy_outbids: 1, buy_retreats: 0, buy_observed_seconds: 40, buy_completed_runs: 0, buy_censored_runs: 1, buy_top_tenure_median_seconds: null, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 40, sell_completed_runs: 0, sell_censored_runs: 0, sell_top_tenure_median_seconds: null}

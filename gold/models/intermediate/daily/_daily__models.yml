@@ -35,3 +35,18 @@ models:
           - accepted_values:
               arguments:
                 values: ['exact', 'lower_bound', 'unknown']
+  - name: int_top_of_book_hourly
+    description: >
+      How contested each book's top was, per product and hour: outbids and undercuts, retreats,
+      the seconds each side was observed, and the median time a best price held. Counts are
+      lower bounds: a move reversed within one interval is invisible. Design doc 3.3.11.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(hour_start AS STRING))"
+    columns:
+      - name: buy_observed_seconds
+        description: Seconds of consecutive, bridged, priced and uncrossed buy-side snapshots ending in the hour.
+        data_tests: [not_null]
+      - name: sell_observed_seconds
+        data_tests: [not_null]
