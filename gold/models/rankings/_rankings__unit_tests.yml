@@ -23,45 +23,62 @@ unit_tests:
         - {rank: 1, product_id: BETTER, display_name: Better Item, net_margin_pct: 0.3}
         - {rank: 2, product_id: GOOD, display_name: Good Item, net_margin_pct: 0.2}
 
-  - name: movers_rank_by_absolute_change
-    description: A 40% fall outranks a 30% rise; a product with no 24-hour change is not ranked.
+  - name: movers_rank_by_the_smaller_side_change
+    description: >
+      A mover's buy order and sell offer moved the same way since the same hour a day earlier,
+      scored by the side that moved less (Reynard, 2026-10-05). APART's mid rose most, but its
+      sides moved apart, a blown-out spread; ONE_SIDE's buy order did not move; NO_HISTORY has
+      no candle a day earlier. The decoy candles an hour off and on the day itself are ignored.
     model: top_movers
     overrides:
       vars: {day: "2026-09-28"}
     given:
       - input: ref('gold_product_hourly')
         rows:
-          - {product_id: UP, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.3, is_thin: false, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: DOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: -0.4, is_thin: false, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: FLAT, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.0, is_thin: false, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: UNKNOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: null, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: BOTH_UP, hour_start: "2026-09-28 12:00:00", best_buy_close: 15, best_sell_close: 24, mid_change_24h_pct: 0.77, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: BOTH_DOWN, hour_start: "2026-09-28 12:00:00", best_buy_close: 7.5, best_sell_close: 6, mid_change_24h_pct: -0.39, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: APART, hour_start: "2026-09-28 12:00:00", best_buy_close: 5, best_sell_close: 36, mid_change_24h_pct: 0.86, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: ONE_SIDE, hour_start: "2026-09-28 12:00:00", best_buy_close: 10, best_sell_close: 18, mid_change_24h_pct: 0.27, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: NO_HISTORY, hour_start: "2026-09-28 12:00:00", best_buy_close: 10, best_sell_close: 12, mid_change_24h_pct: null, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: BOTH_UP, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: BOTH_UP, bucket_start: "2026-09-27 11:00:00", best_buy_close: 1, best_sell_close: 1, dt: "2026-09-27"}
+          - {product_id: BOTH_UP, bucket_start: "2026-09-28 12:00:00", best_buy_close: 15, best_sell_close: 24, dt: "2026-09-28"}
+          - {product_id: BOTH_DOWN, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: APART, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: ONE_SIDE, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
       - input: ref('gold_products')
         rows: []
     expect:
       rows:
-        - {rank: 1, product_id: DOWN, mid_change_24h_pct: -0.4}
-        - {rank: 2, product_id: UP, mid_change_24h_pct: 0.3}
-        - {rank: 3, product_id: FLAT, mid_change_24h_pct: 0.0}
+        - {rank: 1, product_id: BOTH_UP, buy_change_24h_pct: 0.5, sell_change_24h_pct: 1.0, book_change_24h_pct: 0.5}
+        - {rank: 2, product_id: BOTH_DOWN, buy_change_24h_pct: -0.25, sell_change_24h_pct: -0.5, book_change_24h_pct: -0.25}
 
   - name: movers_keep_price_banded_rows_but_not_thin_ones
     description: >
       A move can be real, after a game update for example (Reynard, 2026-10-05), so movers
-      leave out only thin rows and carry the band flags. SPIKE doubled past the popup band
-      but trades enough, so it leads with its flag; THIN and UNKNOWN_DEMAND stay out.
+      leave out only thin rows and carry the band flags. SPIKE's whole book rose past the
+      popup band but trades enough, so it leads with its flag; THIN and UNKNOWN_DEMAND stay out.
     model: top_movers
     overrides:
       vars: {day: "2026-09-28"}
     given:
       - input: ref('gold_product_hourly')
         rows:
-          - {product_id: SPIKE, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 4.9, is_thin: false, is_above_popup_band: true, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
-          - {product_id: THIN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 2.0, is_thin: true, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
-          - {product_id: UNKNOWN_DEMAND, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 1.5, is_thin: null, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
-          - {product_id: STEADY, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.1, is_thin: false, is_above_popup_band: false, is_below_dump_band: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: SPIKE, hour_start: "2026-09-28 12:00:00", best_buy_close: 20, best_sell_close: 60, mid_change_24h_pct: 2.64, is_thin: false, is_above_popup_band: true, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: THIN, hour_start: "2026-09-28 12:00:00", best_buy_close: 30, best_sell_close: 36, mid_change_24h_pct: 2.0, is_thin: true, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: UNKNOWN_DEMAND, hour_start: "2026-09-28 12:00:00", best_buy_close: 25, best_sell_close: 30, mid_change_24h_pct: 1.5, is_thin: null, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: STEADY, hour_start: "2026-09-28 12:00:00", best_buy_close: 9, best_sell_close: 10, mid_change_24h_pct: 0.19, is_thin: false, is_above_popup_band: false, is_below_dump_band: false, is_guarded: false, dt: "2026-09-28"}
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: SPIKE, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: THIN, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: UNKNOWN_DEMAND, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, dt: "2026-09-27"}
+          - {product_id: STEADY, bucket_start: "2026-09-27 12:00:00", best_buy_close: 8, best_sell_close: 8, dt: "2026-09-27"}
       - input: ref('gold_products')
         rows: []
     expect:
       rows:
-        - {rank: 1, product_id: SPIKE, mid_change_24h_pct: 4.9, is_above_popup_band: true}
-        - {rank: 2, product_id: STEADY, mid_change_24h_pct: 0.1, is_above_popup_band: false}
-
+        - {rank: 1, product_id: SPIKE, book_change_24h_pct: 1.0, is_above_popup_band: true}
+        - {rank: 2, product_id: STEADY, book_change_24h_pct: 0.125, is_above_popup_band: false}

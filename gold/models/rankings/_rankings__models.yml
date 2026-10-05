@@ -16,5 +16,15 @@ models:
     description: Products by instant buys over Hypixel's 7-day window.
     columns: *ranking_columns
   - name: top_movers
-    description: Products by the absolute 24-hour change of the closing mid.
-    columns: *ranking_columns
+    description: >
+      Products whose buy order and sell offer both rose or both fell over 24 hours, by the size
+      of the smaller change (Reynard, 2026-10-05). Only thin rows are left out; the band flags
+      are shown.
+    columns:
+      - name: rank
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests: [unique, not_null]
+      - name: book_change_24h_pct
+        description: The smaller of buy_change_24h_pct and sell_change_24h_pct in size, with their common sign.
+        data_tests: [not_null]

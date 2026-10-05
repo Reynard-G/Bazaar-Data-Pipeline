@@ -22,7 +22,7 @@
       "type": "text",
       "title": "Reading the rankings",
       "gridPos": {"x": 6, "y": 0, "w": 18, "h": 4},
-      "options": {"mode": "markdown", "content": "Margins are after the sales tax in force, at each hour's close. **Coins per hour** is the margin times the slower side's hourly demand, at most one order of 71,680 units. Products are left out when thin (under 10 an hour on the slower side) or when their sell offer is above twice, or their buy order below half, the 7-day average. **Movers** leave out only thin products and flag the bands instead, since a big move can be real, after a game update for example. Click a name for its product page."}
+      "options": {"mode": "markdown", "content": "Margins are after the sales tax in force, at each hour's close. **Coins per hour** is the margin times the slower side's hourly demand, at most one order of 71,680 units. Products are left out when thin (under 10 an hour on the slower side) or when their sell offer is above twice, or their buy order below half, the 7-day average. **Movers** are products whose buy order and sell offer both rose or both fell over 24 hours, scored by the side that moved less, so one side jumping alone or a spread blowing out does not count. They leave out only thin products and flag the bands instead, since a big move can be real, after a game update for example. Click a name for its product page."}
     },
     {
       "id": 3,
@@ -87,14 +87,14 @@
     {
       "id": 7,
       "type": "table",
-      "title": "Movers (closing mid, 24 hours)",
+      "title": "Movers (whole book, 24 hours)",
       "gridPos": {"x": 12, "y": 28, "w": 12, "h": 12},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
-      "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, mid_change_24h_pct, is_above_popup_band, is_below_dump_band, instant_buys_7d, instant_sells_7d FROM `gold.top_movers` ORDER BY rank"}],
+      "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, book_change_24h_pct, buy_change_24h_pct, sell_change_24h_pct, is_above_popup_band, is_below_dump_band, instant_buys_7d, instant_sells_7d FROM `gold.top_movers` ORDER BY rank"}],
       "fieldConfig": {
         "defaults": {"decimals": 1},
         "overrides": [
-          {"matcher": {"id": "byName", "options": "mid_change_24h_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
+          {"matcher": {"id": "byRegexp", "options": ".*_change_24h_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
       }
