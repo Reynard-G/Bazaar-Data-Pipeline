@@ -10,11 +10,38 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
+from collector.core import FetchRecord, Outcome
+from collector.sources import SOURCES, Source
+
 DEFAULT_OFFSETS = (0, 20, 40)
 DEFAULT_LOOKAHEAD_MINUTES = 1
-# Seconds past each offset that lookahead tasks fire. Fetching too soon after Hypixel
-# publishes can return the previous book: at 4, about 0.8% of fetches did.
+# Seconds past each offset that lookahead tasks fire when no publication has been seen yet.
+# Fetching too soon after Hypixel publishes can return the previous book: at 4, about 0.8%
+# of fetches did.
 DEFAULT_PHASE_SECONDS = 8
+
+# How long after a publication to fetch. Every Hypixel restart moves its publication grid,
+# so the phase follows the newest lastUpdated seen. Fetches 3 s after a publication were
+# served the previous book 1.1% of the time, 5.4 s after 0.22%, 9.4 s after 0.03%; 10 s is
+# also as far as possible from the next publication, where fetch jitter can skip a book.
+PUBLICATION_MARGIN_MS = 10_000
+
+# A duplicate copy at least one publication old means the fetch arrived before Hypixel
+# served the next one, which the next scheduled fetch may already miss. Older than the
+# stall bound, Hypixel has stopped publishing and fetching again finds nothing new.
+STALLED_AFTER_MS = 60_000
+RETRY_DELAY_SECONDS = 4
+MAX_RETRIES = 2
+
+
+def needs_retry(record: FetchRecord, source: Source, attempt: int) -> bool:
+    return (
+        source.publication_period_ms is not None
+        and record.outcome is Outcome.DUPLICATE
+        and record.source_lag_ms is not None
+        and source.publication_period_ms <= record.source_lag_ms < STALLED_AFTER_MS
+        and attempt < MAX_RETRIES
+    )
 
 
 class TaskFanout:
@@ -40,24 +67,32 @@ class TaskFanout:
         self._lookahead_minutes = lookahead_minutes
         self._phase_seconds = phase_seconds
 
-    def schedule(self, source: str, now: datetime) -> list[int]:
+    def schedule(self, source: str, now: datetime, last_published_ms: int | None = None) -> list[int]:
         """Enqueue collect tasks for the current tick and lookahead ticks.
+
+        Lookahead tasks fire PUBLICATION_MARGIN_MS after the source's publication grid, read
+        from last_published_ms, the newest lastUpdated seen. Without one, for a source with no
+        fixed grid, or with offsets that are not whole publication periods, they fire
+        phase_seconds past each offset.
 
         Returns the distinct offsets that were newly enqueued.
         """
-        from google.api_core.exceptions import AlreadyExists
-        from google.cloud import tasks_v2
-
         # Floored to the minute so a scheduler retry within the same tick reuses the same
         # task names and is deduplicated by Cloud Tasks instead of double-enqueueing.
         current_tick = int(now.timestamp()) // 60 * 60
         enqueued = []
+        period_ms = SOURCES[source].publication_period_ms
+        follows_grid = period_ms is not None and all(offset * 1000 % period_ms == 0 for offset in self._offsets)
+        if last_published_ms is not None and follows_grid:
+            phase = timedelta(milliseconds=(last_published_ms + PUBLICATION_MARGIN_MS) % period_ms)
+        else:
+            phase = timedelta(seconds=self._phase_seconds)
 
         for minute_offset in range(self._lookahead_minutes + 1):
             tick = current_tick + minute_offset * 60
             tick_base = datetime.fromtimestamp(tick, tz=now.tzinfo or timezone.utc)
 
-            # Upcoming minutes anchor to a fixed phase, never to this tick's arrival time.
+            # Upcoming minutes anchor to the phase above, never to this tick's arrival time.
             # Deriving the phase from arrival would let consecutive minutes drift apart by
             # more than the offset spacing and lose an update, which is the failure the
             # lookahead exists to prevent.
@@ -67,25 +102,42 @@ class TaskFanout:
                 if minute_offset == 0:
                     schedule_time = now + timedelta(seconds=offset)
                 else:
-                    schedule_time = tick_base + timedelta(seconds=offset + self._phase_seconds)
+                    schedule_time = tick_base + timedelta(seconds=offset) + phase
 
-                task = tasks_v2.Task(
-                    name=task_name,
-                    schedule_time=schedule_time,
-                    http_request=tasks_v2.HttpRequest(
-                        http_method=tasks_v2.HttpMethod.POST,
-                        url=f"{self._collect_url}?source={source}",
-                        oidc_token=tasks_v2.OidcToken(service_account_email=self._oidc_email),
-                    ),
-                )
-                try:
-                    self._client.create_task(parent=self._parent, task=task)
-                except AlreadyExists:
+                if not self._create(task_name, schedule_time, f"{self._collect_url}?source={source}"):
                     continue
                 if offset not in enqueued:
                     enqueued.append(offset)
 
         return enqueued
+
+    def schedule_retry(self, source: str, stale_last_updated_ms: int, attempt: int, now: datetime) -> bool:
+        """Fetch again RETRY_DELAY_SECONDS from now. Named after the stale book, so fetches
+        that saw the same book schedule one retry between them. Returns whether it was new."""
+        return self._create(
+            f"{self._parent}/tasks/{source}-retry-{stale_last_updated_ms}-{attempt}",
+            now + timedelta(seconds=RETRY_DELAY_SECONDS),
+            f"{self._collect_url}?source={source}&attempt={attempt}",
+        )
+
+    def _create(self, task_name: str, schedule_time: datetime, url: str) -> bool:
+        from google.api_core.exceptions import AlreadyExists
+        from google.cloud import tasks_v2
+
+        task = tasks_v2.Task(
+            name=task_name,
+            schedule_time=schedule_time,
+            http_request=tasks_v2.HttpRequest(
+                http_method=tasks_v2.HttpMethod.POST,
+                url=url,
+                oidc_token=tasks_v2.OidcToken(service_account_email=self._oidc_email),
+            ),
+        )
+        try:
+            self._client.create_task(parent=self._parent, task=task)
+        except AlreadyExists:
+            return False
+        return True
 
 
 def parse_offsets(raw: str) -> tuple[int, ...]:

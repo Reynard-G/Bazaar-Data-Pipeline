@@ -352,3 +352,20 @@ def test_a_failed_snapshot_write_still_fails_the_run_without_a_log_sink():
 
     assert record.outcome == "sink_error"
     assert not record.outcome.ok
+
+
+def test_the_attempt_is_recorded_in_the_fetch_log(tmp_path):
+    sink = LocalSink(tmp_path)
+    record = collect_once(
+        BAZAAR,
+        FakeFetcher(response(bazaar_body())),
+        sink,
+        log_sink=sink,
+        now=lambda: datetime.fromisoformat(FETCHED_AT),
+        emit=lambda record: None,
+        attempt=1,
+    )
+
+    assert record.attempt == 1
+    [log] = files_under(tmp_path, "ops/fetch_log")
+    assert json.loads(log.read_text())["attempt"] == 1

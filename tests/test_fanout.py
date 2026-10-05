@@ -1,12 +1,17 @@
-from datetime import datetime, timezone
+import json
+import time
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from tests.servers import request, running
+from tests.test_core import FakeFetcher, bazaar_body, response
 
 from collector.__main__ import CollectorHandler, CollectorHTTPServer
-from collector.fanout import DEFAULT_OFFSETS, TaskFanout, parse_offsets
+from collector.core import FetchRecord, Outcome
+from collector.fanout import DEFAULT_OFFSETS, TaskFanout, needs_retry, parse_offsets
 from collector.sinks import LocalSink
+from collector.sources import SOURCES
 
 TICK = datetime(2026, 9, 18, 10, 30, 17, 500000, tzinfo=timezone.utc)
 PARENT = "projects/p/locations/us-central1/queues/bazaar-fanout"
@@ -32,16 +37,24 @@ class FakeTasksClient:
 
 
 class StubFanout:
-    def __init__(self, result=None, error=None):
+    def __init__(self, result=None, error=None, retry_error=None):
         self.calls = []
+        self.retries = []
         self._result = result if result is not None else list(DEFAULT_OFFSETS)
         self._error = error
+        self._retry_error = retry_error
 
-    def schedule(self, source, now):
-        self.calls.append((source, now))
+    def schedule(self, source, now, last_published_ms=None):
+        self.calls.append((source, now, last_published_ms))
         if self._error:
             raise self._error
         return self._result
+
+    def schedule_retry(self, source, stale_last_updated_ms, attempt, now):
+        if self._retry_error:
+            raise self._retry_error
+        self.retries.append((source, stale_last_updated_ms, attempt))
+        return True
 
 
 def make_fanout(client, offsets=DEFAULT_OFFSETS, lookahead_minutes=0, phase_seconds=4):
@@ -213,3 +226,153 @@ def test_lookahead_phase_is_fixed_even_when_the_scheduler_is_on_time():
         datetime(2026, 9, 18, 10, 31, 24, tzinfo=timezone.utc),
         datetime(2026, 9, 18, 10, 31, 44, tzinfo=timezone.utc),
     ]
+
+
+def epoch_ms(moment: datetime) -> int:
+    return int(moment.timestamp() * 1000)
+
+
+def next_minute_times(client) -> list[datetime]:
+    return [task.schedule_time for task in client.created if "1789727460" in task.name]
+
+
+def test_lookahead_follows_the_publication_grid():
+    # Hypixel published at 10:29:42.75, so its grid sits at :02.75 past every 20 s; the
+    # next minute fetches 10 s after each publication, whatever phase_seconds says.
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1, phase_seconds=4)
+    fanout.schedule("bazaar", TICK, last_published_ms=epoch_ms(datetime(2026, 9, 18, 10, 29, 42, 750000, tzinfo=timezone.utc)))
+
+    assert next_minute_times(client) == [
+        datetime(2026, 9, 18, 10, 31, 12, 750000, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 32, 750000, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 52, 750000, tzinfo=timezone.utc),
+    ]
+
+
+def test_lookahead_wraps_the_grid_phase_into_one_publication_period():
+    # A grid at :18.7 plus the 10 s margin is :28.7, the same instant as :08.7 of the period.
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1, phase_seconds=4)
+    fanout.schedule("bazaar", TICK, last_published_ms=epoch_ms(datetime(2026, 9, 18, 10, 29, 58, 700000, tzinfo=timezone.utc)))
+
+    assert next_minute_times(client) == [
+        datetime(2026, 9, 18, 10, 31, 8, 700000, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 28, 700000, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 48, 700000, tzinfo=timezone.utc),
+    ]
+
+
+def test_lookahead_keeps_the_fixed_phase_when_offsets_are_off_the_publication_grid():
+    # With offsets 0 and 30, no single phase puts both fetches after a publication.
+    client = FakeTasksClient()
+    fanout = make_fanout(client, offsets=(0, 30), lookahead_minutes=1, phase_seconds=4)
+    fanout.schedule("bazaar", TICK, last_published_ms=epoch_ms(datetime(2026, 9, 18, 10, 29, 42, 750000, tzinfo=timezone.utc)))
+
+    assert next_minute_times(client) == [
+        datetime(2026, 9, 18, 10, 31, 4, tzinfo=timezone.utc),
+        datetime(2026, 9, 18, 10, 31, 34, tzinfo=timezone.utc),
+    ]
+
+
+def fetched(outcome: Outcome, lag_ms: int | None, source: str = "bazaar") -> FetchRecord:
+    return FetchRecord(source, "abc123", "2026-09-18T10:30:17+00:00", outcome, source_lag_ms=lag_ms)
+
+
+@pytest.mark.parametrize(
+    "outcome, lag_ms, attempt, source, expected",
+    [
+        # The book is at least one publication old, and this book was already stored: the
+        # fetch arrived before Hypixel served the next one.
+        (Outcome.DUPLICATE, 24_000, 0, "bazaar", True),
+        (Outcome.DUPLICATE, 24_000, 1, "bazaar", True),
+        (Outcome.DUPLICATE, 24_000, 2, "bazaar", False),  # the last retry
+        # Under 20 s the book is still the newest; at 60 s or more Hypixel has stalled.
+        (Outcome.DUPLICATE, 19_600, 0, "bazaar", False),
+        (Outcome.DUPLICATE, 60_000, 0, "bazaar", False),
+        (Outcome.STORED, 24_000, 0, "bazaar", False),
+        (Outcome.DUPLICATE, None, 0, "bazaar", False),
+        # The election resource publishes on no fixed grid, so its age says nothing.
+        (Outcome.DUPLICATE, 24_000, 0, "election", False),
+    ],
+)
+def test_only_a_stale_duplicate_is_fetched_again(outcome, lag_ms, attempt, source, expected):
+    assert needs_retry(fetched(outcome, lag_ms, source), SOURCES[source], attempt) is expected
+
+
+def test_a_retry_fetches_again_a_few_seconds_later():
+    client = FakeTasksClient()
+    fanout = make_fanout(client)
+
+    assert fanout.schedule_retry("bazaar", 1789727398750, 1, TICK) is True
+    [task] = client.created
+    assert task.name == f"{PARENT}/tasks/bazaar-retry-1789727398750-1"
+    assert task.schedule_time == TICK + timedelta(seconds=4)
+    assert task.http_request.url == "https://collector.example/collect?source=bazaar&attempt=1"
+
+
+def test_a_retry_is_scheduled_once_per_book_and_attempt():
+    client = FakeTasksClient(already_exists={f"{PARENT}/tasks/bazaar-retry-1789727398750-1"})
+    fanout = make_fanout(client)
+
+    assert fanout.schedule_retry("bazaar", 1789727398750, 1, TICK) is False
+    assert client.created == []
+
+
+def serve(tmp_path, fanout, body: bytes) -> CollectorHTTPServer:
+    return CollectorHTTPServer(
+        ("127.0.0.1", 0), CollectorHandler, FakeFetcher(response(body)), LocalSink(tmp_path), "bazaar", fanout
+    )
+
+
+def test_enqueue_follows_the_latest_publication_this_instance_fetched(tmp_path):
+    fanout = StubFanout()
+    published = epoch_ms(datetime(2026, 9, 18, 10, 29, 42, 750000, tzinfo=timezone.utc))
+    with running(serve(tmp_path, fanout, bazaar_body(lastUpdated=published))) as port:
+        request(port, "POST", "/enqueue?source=bazaar")
+        request(port, "POST", "/collect?source=bazaar")
+        request(port, "POST", "/enqueue?source=bazaar")
+
+    assert [call[2] for call in fanout.calls] == [None, published]
+
+
+def test_a_stale_duplicate_schedules_a_retry(tmp_path):
+    fanout = StubFanout()
+    stale = int(time.time() * 1000) - 24_000
+    with running(serve(tmp_path, fanout, bazaar_body(lastUpdated=stale))) as port:
+        first = request(port, "POST", "/collect?source=bazaar")
+        second = request(port, "POST", "/collect?source=bazaar")
+
+    assert first[1]["outcome"] == "stored"
+    assert second[1]["outcome"] == "duplicate"
+    assert fanout.retries == [("bazaar", stale, 1)]
+
+
+def test_the_last_retry_is_not_retried_again(tmp_path):
+    fanout = StubFanout()
+    stale = int(time.time() * 1000) - 24_000
+    with running(serve(tmp_path, fanout, bazaar_body(lastUpdated=stale))) as port:
+        request(port, "POST", "/collect?source=bazaar")
+        status, body = request(port, "POST", "/collect?source=bazaar&attempt=2")
+
+    assert (status, body["outcome"]) == (200, "duplicate")
+    assert fanout.retries == []
+
+
+def test_a_failed_retry_still_reports_the_fetch(tmp_path):
+    fanout = StubFanout(retry_error=RuntimeError("queue unreachable"))
+    stale = int(time.time() * 1000) - 24_000
+    with running(serve(tmp_path, fanout, bazaar_body(lastUpdated=stale))) as port:
+        request(port, "POST", "/collect?source=bazaar")
+        status, body = request(port, "POST", "/collect?source=bazaar")
+
+    assert (status, body["outcome"]) == (200, "duplicate")
+    assert "queue unreachable" in body["retry_error"]
+
+
+def test_collect_rejects_a_malformed_attempt(tmp_path):
+    with running(serve(tmp_path, StubFanout(), bazaar_body())) as port:
+        status, body = request(port, "POST", "/collect?source=bazaar&attempt=x")
+
+    assert status == 400
+    assert "attempt" in body["error"]

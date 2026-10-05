@@ -18,6 +18,7 @@ from collector.fanout import (
     DEFAULT_OFFSETS,
     DEFAULT_PHASE_SECONDS,
     TaskFanout,
+    needs_retry,
     parse_offsets,
 )
 from collector.fetch import Fetcher, HttpFetcher
@@ -42,6 +43,10 @@ class CollectorHTTPServer(ThreadingHTTPServer):
         self.default_source = default_source
         self.fanout = fanout
         self.log_sink = log_sink
+        # The newest lastUpdated this instance has fetched, per source, which places
+        # Hypixel's publication grid for the fan-out. An instance that has fetched nothing
+        # yet leaves the fan-out on its fixed phase.
+        self.last_published_ms: dict[str, int] = {}
 
 
 class CollectorHandler(BaseHTTPRequestHandler):
@@ -79,27 +84,42 @@ class CollectorHandler(BaseHTTPRequestHandler):
         source_name = self._resolve_source(parsed)
         if source_name is None:
             return
+        raw_attempt = parse_qs(parsed.query).get("attempt", ["0"])[0]
+        if not raw_attempt.isdigit():
+            self._send_json(400, {"error": f"attempt must be a whole number: {raw_attempt!r}"})
+            return
+        attempt = int(raw_attempt)
 
         try:
             record = collect_once(
-                SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink
+                SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink, attempt=attempt
             )
         except Exception as exc:  # a defect, not a bad day: answer with it rather than dropping the socket
             self._send_json(500, {"source": source_name, "error": repr(exc)})
             return
 
-        status_code = 200 if record.outcome.ok else 500
-        self._send_json(
-            status_code,
-            {
-                "source": record.source,
-                "outcome": record.outcome,
-                "last_updated_ms": record.last_updated_ms,
-                "item_count": record.item_count,
-                "object_key": record.object_key,
-                "error": record.error,
-            },
-        )
+        if record.last_updated_ms is not None:
+            known = self.server.last_published_ms.get(source_name, 0)
+            self.server.last_published_ms[source_name] = max(known, record.last_updated_ms)
+
+        response = {
+            "source": record.source,
+            "outcome": record.outcome,
+            "last_updated_ms": record.last_updated_ms,
+            "item_count": record.item_count,
+            "object_key": record.object_key,
+            "error": record.error,
+        }
+        if self.server.fanout is not None and needs_retry(record, SOURCES[source_name], attempt):
+            try:
+                response["retry_scheduled"] = self.server.fanout.schedule_retry(
+                    source_name, record.last_updated_ms, attempt + 1, utc_now()
+                )
+            except Exception as exc:  # the fetch itself succeeded, so it is still reported as one
+                response["retry_error"] = repr(exc)
+                sys.stderr.write(f"retry not scheduled after a stale {source_name} fetch: {exc!r}\n")
+
+        self._send_json(200 if record.outcome.ok else 500, response)
 
     def _handle_enqueue(self, parsed) -> None:
         source_name = self._resolve_source(parsed)
@@ -110,7 +130,9 @@ class CollectorHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            enqueued = self.server.fanout.schedule(source_name, utc_now())
+            enqueued = self.server.fanout.schedule(
+                source_name, utc_now(), self.server.last_published_ms.get(source_name)
+            )
         except Exception as exc:  # the scheduler sees a failed tick instead of a silent gap
             self._send_json(500, {"source": source_name, "error": repr(exc)})
             return

@@ -58,6 +58,7 @@ class FetchRecord:
     cache_control: str | None = None  # kept so a caching-policy change is visible in the data
     object_key: str | None = None
     error: str | None = None
+    attempt: int = 0  # 0 for a scheduled fetch, then 1, 2 for retries after a stale book
 
 
 def utc_now() -> datetime:
@@ -120,6 +121,7 @@ def collect_once(
     log_sink: Sink | None = None,
     now: Callable[[], datetime] = utc_now,
     emit: Callable[[FetchRecord], None] = emit_json,
+    attempt: int = 0,
 ) -> FetchRecord:
     run_id = uuid.uuid4().hex[:12]
 
@@ -128,7 +130,7 @@ def collect_once(
     except FetchError as exc:
         fetched_at = now()
         record = FetchRecord(
-            source.name, run_id, fetched_at.isoformat(), Outcome.NETWORK_ERROR, error=str(exc)
+            source.name, run_id, fetched_at.isoformat(), Outcome.NETWORK_ERROR, error=str(exc), attempt=attempt
         )
         return _finish(record, fetched_at, log_sink, emit)
 
@@ -142,6 +144,7 @@ def collect_once(
         payload_bytes=len(result.body),
         sha256=hashlib.sha256(result.body).hexdigest(),
         cache_control=result.cache_control,
+        attempt=attempt,
     )
 
     if result.status != 200:
