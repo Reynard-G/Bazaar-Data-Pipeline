@@ -60,6 +60,9 @@ models:
     dimensions:
       +schema: gold
       +materialized: table
+    rankings:
+      +schema: gold
+      +materialized: table
     marts:
       +schema: gold
       +materialized: incremental

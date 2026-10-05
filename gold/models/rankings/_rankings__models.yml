@@ -1,0 +1,20 @@
+models:
+  - name: top_margin_pct
+    description: The most profitable flips by net margin after tax, over the last hour of the day built, guarded rows left out. Design doc 3.3.6.
+    columns: &ranking_columns
+      - name: rank
+        data_tests: [unique, not_null]
+      - name: product_id
+        data_tests: [unique, not_null]
+  - name: top_margin_coins
+    description: The most profitable flips by net margin in coins per unit.
+    columns: *ranking_columns
+  - name: top_margin_x_demand
+    description: Flips by margin_coins_per_hour, the margin times the slower side's hourly demand, capped at one order (Reynard, 2026-10-02).
+    columns: *ranking_columns
+  - name: top_demand
+    description: Products by instant buys over Hypixel's 7-day window.
+    columns: *ranking_columns
+  - name: top_movers
+    description: Products by the absolute 24-hour change of the closing mid.
+    columns: *ranking_columns
