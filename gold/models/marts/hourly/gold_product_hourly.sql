@@ -1,8 +1,11 @@
 {#
-    One row per product and hour of the day built (design doc 3.3.6). Prices are the hour's
-    1-hour candle closes; the tax and Hypixel's weekly totals are read at the hour's last
-    snapshot, close_at. Only the sale is taxed (HYPIXEL_SOURCE section 5). Percentages are
-    fractions, as in silver's spread_pct.
+    One row per product and hour of the day built (design doc 3.3.6). The close is the book at
+    the hour's last snapshot, close_at: a side that is empty or crossed there has no close,
+    even if it was priced earlier in the hour, so no margin rests on a price that is gone. The
+    tax and Hypixel's weekly totals are read at close_at too. The 7-day average, and the
+    earlier mids the changes compare against, come from the 1-hour candle closes. Only the
+    sale is taxed (HYPIXEL_SOURCE section 5). Percentages are fractions, as in silver's
+    spread_pct.
 
     Every hour holds about two roll-off windows, so its traded volume is only ever a lower
     bound. Per side, the table carries the volume of the hour's exact intervals, the seconds
@@ -39,16 +42,37 @@ averaged AS (
   )
 ),
 
-closes AS (
+last_snapshots AS (
   SELECT
     product_id,
     TIMESTAMP_TRUNC(source_timestamp, HOUR) AS hour_start,
     MAX(source_timestamp) AS close_at,
-    ARRAY_AGG(quick_buy_moving_week ORDER BY source_timestamp DESC LIMIT 1)[OFFSET(0)] AS instant_buys_7d,
-    ARRAY_AGG(quick_sell_moving_week ORDER BY source_timestamp DESC LIMIT 1)[OFFSET(0)] AS instant_sells_7d
+    ARRAY_AGG(
+      STRUCT(
+        IF(is_crossed, NULL, best_buy_price) AS best_buy_price,
+        IF(is_crossed, NULL, best_sell_price) AS best_sell_price,
+        quick_buy_moving_week,
+        quick_sell_moving_week
+      )
+      ORDER BY source_timestamp DESC
+      LIMIT 1
+    )[OFFSET(0)] AS book
   FROM {{ ref('stg_quotes') }}
   WHERE dt = {{ run_day() }}
   GROUP BY product_id, hour_start
+),
+
+closes AS (
+  SELECT
+    product_id,
+    hour_start,
+    close_at,
+    book.best_buy_price AS best_buy_close,
+    book.best_sell_price AS best_sell_close,
+    (book.best_buy_price + book.best_sell_price) / 2 AS mid_price_close,
+    book.quick_buy_moving_week AS instant_buys_7d,
+    book.quick_sell_moving_week AS instant_sells_7d
+  FROM last_snapshots
 ),
 
 volume AS (
@@ -69,12 +93,12 @@ measures AS (
     candle.product_id,
     candle.hour_start,
     closes.close_at,
-    candle.best_buy_close,
-    candle.best_sell_close,
-    candle.mid_price_close,
-    SAFE_DIVIDE(candle.mid_price_close, hour_ago.mid_price_close) - 1 AS mid_change_1h_pct,
-    SAFE_DIVIDE(candle.mid_price_close, day_ago.mid_price_close) - 1 AS mid_change_24h_pct,
-    SAFE_DIVIDE(candle.mid_price_close, week_ago.mid_price_close) - 1 AS mid_change_7d_pct,
+    closes.best_buy_close,
+    closes.best_sell_close,
+    closes.mid_price_close,
+    SAFE_DIVIDE(closes.mid_price_close, hour_ago.mid_price_close) - 1 AS mid_change_1h_pct,
+    SAFE_DIVIDE(closes.mid_price_close, day_ago.mid_price_close) - 1 AS mid_change_24h_pct,
+    SAFE_DIVIDE(closes.mid_price_close, week_ago.mid_price_close) - 1 AS mid_change_7d_pct,
     -- Of the best sell offer, the price an instant buyer pays.
     SAFE_DIVIDE(candle.best_sell_high - candle.best_sell_low, candle.best_sell_low) AS high_low_range_pct,
     IF(candle.mid_hours_7d >= {{ var('avg_price_min_hours') }}, candle.mean_mid_7d, NULL) AS avg_price_7d,

@@ -13,8 +13,8 @@ unit_tests:
           - {product_id: ONE_SIDED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 50, best_sell_close: null, best_sell_high: null, best_sell_low: null, dt: "2026-09-28"}
       - input: ref('stg_quotes')
         rows:
-          - {product_id: TAXED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
-          - {product_id: ONE_SIDED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: TAXED, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: ONE_SIDED, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 50, best_sell_price: null, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
       - input: ref('int_traded_volume')
         rows: []
       - input: ref('int_top_of_book_hourly')
@@ -89,9 +89,9 @@ unit_tests:
           - {product_id: NEW, bucket_start: "2026-09-28 00:00:00", best_buy_close: 95, best_sell_close: 105, best_sell_high: 105, best_sell_low: 105, dt: "2026-09-28"}
       - input: ref('stg_quotes')
         rows:
-          - {product_id: HIST, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
-          - {product_id: DUMP, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
-          - {product_id: NEW, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: HIST, source_timestamp: "2026-09-28 00:59:40", best_buy_price: 290, best_sell_price: 310, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: DUMP, source_timestamp: "2026-09-28 00:59:40", best_buy_price: 40, best_sell_price: 160, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: NEW, source_timestamp: "2026-09-28 00:59:40", best_buy_price: 95, best_sell_price: 105, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
       - input: ref('int_traded_volume')
         rows: []
       - input: ref('int_top_of_book_hourly')
@@ -171,9 +171,9 @@ unit_tests:
           - {product_id: BULK, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
       - input: ref('stg_quotes')
         rows:
-          - {product_id: BUSY, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 3360, quick_sell_moving_week: 1680, dt: "2026-09-28"}
-          - {product_id: DARK, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 1680, quick_sell_moving_week: 840, dt: "2026-09-28"}
-          - {product_id: BULK, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800000, quick_sell_moving_week: 16800000, dt: "2026-09-28"}
+          - {product_id: BUSY, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 3360, quick_sell_moving_week: 1680, dt: "2026-09-28"}
+          - {product_id: DARK, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 1680, quick_sell_moving_week: 840, dt: "2026-09-28"}
+          - {product_id: BULK, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800000, quick_sell_moving_week: 16800000, dt: "2026-09-28"}
       - input: ref('int_traded_volume')
         rows: []
       - input: ref('int_top_of_book_hourly')
@@ -193,3 +193,43 @@ unit_tests:
         - {product_id: BUSY, buy_outbids_per_hour: 6, buy_retreats_per_hour: 2, sell_undercuts_per_hour: 6, sell_retreats_per_hour: 0, margin_coins_per_hour: 450, is_thin: false, is_guarded: false}
         - {product_id: DARK, buy_outbids_per_hour: null, buy_retreats_per_hour: null, sell_undercuts_per_hour: null, sell_retreats_per_hour: null, margin_coins_per_hour: 225, is_thin: true, is_guarded: true}
         - {product_id: BULK, buy_outbids_per_hour: null, buy_retreats_per_hour: null, sell_undercuts_per_hour: null, sell_retreats_per_hour: null, margin_coins_per_hour: 3225600, is_thin: false, is_guarded: false}
+
+  - name: hourly_close_is_the_book_at_the_last_snapshot
+    description: >
+      Final review, Important 1. EMPTIED's buy side was priced at 12:30 but empty at its last
+      snapshot, and CROSSED's book was crossed there: the 1-hour candle still carries their
+      earlier prices, but a close that is no longer on the book gives no mid, no margin and no
+      score. STILL is priced at its last snapshot and keeps its 45-coin margin.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: EMPTIED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: CROSSED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: STILL, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: EMPTIED, source_timestamp: "2026-09-28 12:30:00", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: EMPTIED, source_timestamp: "2026-09-28 12:59:40", best_buy_price: null, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: CROSSED, source_timestamp: "2026-09-28 12:30:00", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: CROSSED, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1200, best_sell_price: 1100, is_crossed: true, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: STILL, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: EMPTIED, best_buy_close: null, best_sell_close: 1100, mid_price_close: null, net_margin_coins: null, margin_coins_per_hour: null}
+        - {product_id: CROSSED, best_buy_close: null, best_sell_close: null, mid_price_close: null, net_margin_coins: null, margin_coins_per_hour: null}
+        - {product_id: STILL, best_buy_close: 1000, best_sell_close: 1100, mid_price_close: 1050, net_margin_coins: 45, margin_coins_per_hour: 4500}
