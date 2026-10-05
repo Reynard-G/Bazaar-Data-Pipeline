@@ -1,4 +1,16 @@
 models:
+  - name: int_weekly_total_resets
+    description: >
+      Snapshots in which Hypixel served its weekly totals blank, its first publication after a
+      restart: at least weekly_total_reset_share of the snapshot's products show no positive
+      total on either side. Volume and demand never compare with one. Design doc 3.3.5.
+    columns:
+      - name: source_timestamp
+        data_tests: [unique, not_null]
+      - name: products
+        description: Products listed in the snapshot, which a reset can leave short.
+      - name: products_without_total
+        description: Products whose weekly totals are zero or missing on both sides.
   - name: int_rolloff_windows
     description: >
       Market-wide roll-off windows, [window_start, window_end), in which volume leaving
@@ -12,10 +24,11 @@ models:
     description: >
       Volume traded per product between consecutive snapshots of one day, from Hypixel's weekly
       totals. Each row covers the interval (previous snapshot, source_timestamp], so the
-      volume traded up to an instant is in the row ending at it. Each side has its own basis:
-      exact, lower_bound (the interval overlaps a roll-off window or spans a long gap) or
-      unknown (a fall, a missing total, or the day's first snapshot, where the volume is
-      NULL). Design doc 3.3.5, ADR-023.
+      volume traded up to an instant is in the row ending at it. A reset is skipped, so the
+      snapshot after it is compared with the one before it. Each side has its own basis:
+      exact, lower_bound (the interval overlaps a roll-off window, spans a long gap or spans a
+      reset) or unknown (a fall, a missing total, the day's first snapshot or a reset, where
+      the volume is NULL). Design doc 3.3.5, ADR-023.
     data_tests:
       - unique:
           arguments:

@@ -27,6 +27,8 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: TAXED, bazaar_tax_rate: 0.05, mid_price_close: 1050, net_margin_coins: 45, net_margin_pct: 0.045}
@@ -61,6 +63,8 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: BOUNDARY, close_at: "2026-09-28 12:59:40", bazaar_tax_rate: 0.05, tax_basis: assumed_base}
@@ -104,6 +108,8 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: HIST, mid_change_1h_pct: 0.5, mid_change_24h_pct: 1.0, mid_change_7d_pct: 2.0, avg_price_7d: 150, is_above_popup_band: true, is_below_dump_band: false, is_guarded: true}
@@ -148,6 +154,8 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: COVERED, instant_buys_exact: 50, instant_buys_exact_seconds: 600, instant_buys_per_hour_estimate: 300, instant_sells_exact: 10, instant_sells_per_hour_estimate: 60}
@@ -188,6 +196,8 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: BUSY, buy_outbids_per_hour: 6, buy_retreats_per_hour: 2, sell_undercuts_per_hour: 6, sell_retreats_per_hour: 0, margin_coins_per_hour: 450, is_thin: false, is_guarded: false}
@@ -228,8 +238,49 @@ unit_tests:
           - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
           - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
           - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {product_id: EMPTIED, best_buy_close: null, best_sell_close: 1100, mid_price_close: null, net_margin_coins: null, margin_coins_per_hour: null}
         - {product_id: CROSSED, best_buy_close: null, best_sell_close: null, mid_price_close: null, net_margin_coins: null, margin_coins_per_hour: null}
         - {product_id: STILL, best_buy_close: 1000, best_sell_close: 1100, mid_price_close: 1050, net_margin_coins: 45, margin_coins_per_hour: 4500}
+
+  - name: hourly_weekly_totals_skip_a_reset
+    description: >
+      The hour's last snapshot, 12:59:40, is a weekly total reset. The close is still the book
+      there, but the weekly totals come from the hour's last snapshot before it, so RESET_CLOSE
+      is not mistaken for thin. RESET_ONLY has no other snapshot in the hour: its demand is
+      unknown, so it is guarded.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: RESET_CLOSE, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: RESET_ONLY, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: RESET_CLOSE, source_timestamp: "2026-09-28 12:59:20", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 8400, dt: "2026-09-28"}
+          - {product_id: RESET_CLOSE, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1001, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-28"}
+          - {product_id: RESET_ONLY, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 1000, best_sell_price: 1100, is_crossed: false, quick_buy_moving_week: null, quick_sell_moving_week: null, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows:
+          - {source_timestamp: "2026-09-28 12:59:40", dt: "2026-09-28"}
+    expect:
+      rows:
+        - {product_id: RESET_CLOSE, close_at: "2026-09-28 12:59:40", best_buy_close: 1001, instant_buys_7d: 16800, instant_sells_7d: 8400, is_thin: false, is_guarded: false}
+        - {product_id: RESET_ONLY, close_at: "2026-09-28 12:59:40", best_buy_close: 1000, instant_buys_7d: null, instant_sells_7d: null, is_thin: null, is_guarded: true}

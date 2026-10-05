@@ -32,6 +32,8 @@ unit_tests:
       - input: ref('int_rolloff_windows')
         rows:
           - {window_start: "2026-09-21 12:14:00", window_end: "2026-09-21 12:20:00", peak_falling_products: 500, is_carried_in: false, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {source_timestamp: "2026-09-21 12:00:01.039", product_id: ENCHANTED_SUGAR_CANE, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
@@ -61,7 +63,51 @@ unit_tests:
           - {source_timestamp: "2026-09-21 17:00:20", product_id: SPARSE, quick_buy_moving_week: 110, quick_sell_moving_week: null, dt: "2026-09-21"}
       - input: ref('int_rolloff_windows')
         rows: []
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {source_timestamp: "2026-09-21 17:00:00", instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
         - {source_timestamp: "2026-09-21 17:00:20", instant_buys: 10, instant_buys_basis: exact, instant_sells: null, instant_sells_basis: unknown}
+
+  - name: traded_volume_bridges_a_weekly_total_reset
+    description: >
+      The snapshot at 12:00:20 is a reset: Hypixel served its weekly totals as 0, or with no
+      quick_status at all (BLANKED). Its row has no interval and an unknown volume, and the
+      next snapshot is compared with the one before the reset, never with the zeros. Hypixel
+      restates its totals across a restart and loses the trades just before it, so that change
+      is at best a lower bound, and a fall (RESTATED's sells) stays unknown. TRADED's next
+      interval, after the reset, is exact again.
+    model: int_traded_volume
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: RESTATED, quick_buy_moving_week: 1000, quick_sell_moving_week: 500, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: RESTATED, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: RESTATED, quick_buy_moving_week: 1000, quick_sell_moving_week: 490, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: TRADED, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: TRADED, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: TRADED, quick_buy_moving_week: 105, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:01:00", product_id: TRADED, quick_buy_moving_week: 110, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: BLANKED, quick_buy_moving_week: 50, quick_sell_moving_week: 50, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: BLANKED, quick_buy_moving_week: null, quick_sell_moving_week: null, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: BLANKED, quick_buy_moving_week: 50, quick_sell_moving_week: 50, dt: "2026-09-21"}
+      - input: ref('int_rolloff_windows')
+        rows: []
+      - input: ref('int_weekly_total_resets')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:20", dt: "2026-09-21"}
+    expect:
+      rows:
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: RESTATED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: RESTATED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: RESTATED, interval_seconds: 40, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: TRADED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: TRADED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: TRADED, interval_seconds: 40, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:01:00", product_id: TRADED, interval_seconds: 20, instant_buys: 5, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: BLANKED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: BLANKED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: BLANKED, interval_seconds: 40, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}

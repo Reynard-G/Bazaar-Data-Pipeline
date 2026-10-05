@@ -2,7 +2,8 @@
     One row per product and hour of the day built (design doc 3.3.6). The close is the book at
     the hour's last snapshot, close_at: a side that is empty or crossed there has no close,
     even if it was priced earlier in the hour, so no margin rests on a price that is gone. The
-    tax and Hypixel's weekly totals are read at close_at too. The 7-day average, and the
+    tax is read at close_at too, and Hypixel's weekly totals at the hour's last snapshot that is
+    not a reset (int_weekly_total_resets), whose totals are blank. The 7-day average, and the
     earlier mids the changes compare against, come from the 1-hour candle closes. Only the
     sale is taxed (HYPIXEL_SOURCE section 5). Percentages are fractions, as in silver's
     spread_pct.
@@ -44,22 +45,33 @@ averaged AS (
 
 last_snapshots AS (
   SELECT
-    product_id,
-    TIMESTAMP_TRUNC(source_timestamp, HOUR) AS hour_start,
-    MAX(source_timestamp) AS close_at,
+    quote.product_id,
+    TIMESTAMP_TRUNC(quote.source_timestamp, HOUR) AS hour_start,
+    MAX(quote.source_timestamp) AS close_at,
     ARRAY_AGG(
       STRUCT(
-        IF(is_crossed, NULL, best_buy_price) AS best_buy_price,
-        IF(is_crossed, NULL, best_sell_price) AS best_sell_price,
-        quick_buy_moving_week,
-        quick_sell_moving_week
+        IF(quote.is_crossed, NULL, quote.best_buy_price) AS best_buy_price,
+        IF(quote.is_crossed, NULL, quote.best_sell_price) AS best_sell_price
       )
-      ORDER BY source_timestamp DESC
+      ORDER BY quote.source_timestamp DESC
       LIMIT 1
-    )[OFFSET(0)] AS book
-  FROM {{ ref('stg_quotes') }}
-  WHERE dt = {{ run_day() }}
-  GROUP BY product_id, hour_start
+    )[OFFSET(0)] AS book,
+    ARRAY_AGG(
+      IF(
+        reset.source_timestamp IS NULL,
+        STRUCT(quote.quick_buy_moving_week, quote.quick_sell_moving_week),
+        NULL
+      )
+      IGNORE NULLS
+      ORDER BY quote.source_timestamp DESC
+      LIMIT 1
+    )[SAFE_OFFSET(0)] AS weekly_totals
+  FROM {{ ref('stg_quotes') }} AS quote
+  LEFT JOIN {{ ref('int_weekly_total_resets') }} AS reset
+    ON reset.source_timestamp = quote.source_timestamp
+    AND reset.dt = {{ run_day() }}
+  WHERE quote.dt = {{ run_day() }}
+  GROUP BY quote.product_id, hour_start
 ),
 
 closes AS (
@@ -70,8 +82,8 @@ closes AS (
     book.best_buy_price AS best_buy_close,
     book.best_sell_price AS best_sell_close,
     (book.best_buy_price + book.best_sell_price) / 2 AS mid_price_close,
-    book.quick_buy_moving_week AS instant_buys_7d,
-    book.quick_sell_moving_week AS instant_sells_7d
+    weekly_totals.quick_buy_moving_week AS instant_buys_7d,
+    weekly_totals.quick_sell_moving_week AS instant_sells_7d
   FROM last_snapshots
 ),
 

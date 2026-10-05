@@ -1,0 +1,38 @@
+unit_tests:
+  - name: weekly_total_reset_is_a_market_wide_blank
+    description: >
+      Five products. At 12:00:20 four of them show no positive weekly total, zeros or a missing
+      quick_status (D is thin and always shows none), which reaches the share, so it is a reset.
+      At 12:00:00 two do (D and E), below the share, and at 12:00:40 only D: one positive side
+      is a total (B, E). At 12:01:00 only four products are listed, all without a total: the
+      share counts the snapshot's own products, as in the restarts of 2026-10-02 that listed
+      1,866 of 2,197.
+    model: int_weekly_total_resets
+    overrides:
+      vars: {day: "2026-09-21", weekly_total_reset_share: 0.6}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: D, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: E, quick_buy_moving_week: null, quick_sell_moving_week: null, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: A, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: B, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: D, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: E, quick_buy_moving_week: null, quick_sell_moving_week: null, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: D, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: E, quick_buy_moving_week: 0, quick_sell_moving_week: 1, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:01:00", product_id: A, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:01:00", product_id: B, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:01:00", product_id: C, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:01:00", product_id: D, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {source_timestamp: "2026-09-21 12:00:20", products: 5, products_without_total: 4}
+        - {source_timestamp: "2026-09-21 12:01:00", products: 4, products_without_total: 4}

@@ -21,6 +21,8 @@ unit_tests:
           - {source_timestamp: "2026-09-21 14:00:00", product_id: A, quick_buy_moving_week: 88, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 14:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 94, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 14:02:00", product_id: C, quick_buy_moving_week: 98, quick_sell_moving_week: 100, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {window_start: "2026-09-21 12:00:20", window_end: "2026-09-21 12:02:40", peak_falling_products: 2, is_carried_in: false}
@@ -46,6 +48,8 @@ unit_tests:
           - {source_timestamp: "2026-09-21 12:00:20", product_id: A, quick_buy_moving_week: 90, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 12:00:20", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 95, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 12:00:20", product_id: C, quick_buy_moving_week: 95, quick_sell_moving_week: 100, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {window_start: "2026-09-21 12:00:00", window_end: "2026-09-21 12:02:20", peak_falling_products: 2, is_carried_in: false}
@@ -64,6 +68,8 @@ unit_tests:
           - {source_timestamp: "2026-09-21 00:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 00:00:20", product_id: A, quick_buy_moving_week: 99, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 00:00:20", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {window_start: "2026-09-21 00:00:20", window_end: "2026-09-21 00:02:20", peak_falling_products: 1, is_carried_in: true}
@@ -84,6 +90,45 @@ unit_tests:
           - {source_timestamp: "2026-09-21 15:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 15:40:00", product_id: A, quick_buy_moving_week: 80, quick_sell_moving_week: 100, dt: "2026-09-21"}
           - {source_timestamp: "2026-09-21 15:40:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 70, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows: []
     expect:
       rows:
         - {window_start: "2026-09-21 15:40:00", window_end: "2026-09-21 15:42:00", peak_falling_products: 2, is_carried_in: false}
+
+  - name: rolloff_window_ignores_a_weekly_total_reset
+    description: >
+      Hypixel served every weekly total as 0 for one snapshot after its 2026-10-04 restart.
+      A reset snapshot is left out, so totals restored at 12:00:40 open nothing, while the
+      falls at 13:00:40, against 13:00:00 across the reset at 13:00:20, still open a window.
+    model: int_rolloff_windows
+    overrides:
+      vars: {day: "2026-09-21", rolloff_open_products: 2, rolloff_quiet_seconds: 120}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:00", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: A, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: B, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:20", product_id: C, quick_buy_moving_week: null, quick_sell_moving_week: null, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 12:00:40", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:00", product_id: A, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:00", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:00", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:20", product_id: A, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:20", product_id: B, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:20", product_id: C, quick_buy_moving_week: 0, quick_sell_moving_week: 0, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:40", product_id: A, quick_buy_moving_week: 90, quick_sell_moving_week: 100, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:40", product_id: B, quick_buy_moving_week: 100, quick_sell_moving_week: 95, dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:40", product_id: C, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-21"}
+      - input: ref('int_weekly_total_resets')
+        rows:
+          - {source_timestamp: "2026-09-21 12:00:20", dt: "2026-09-21"}
+          - {source_timestamp: "2026-09-21 13:00:20", dt: "2026-09-21"}
+    expect:
+      rows:
+        - {window_start: "2026-09-21 13:00:40", window_end: "2026-09-21 13:02:40", peak_falling_products: 2, is_carried_in: false}

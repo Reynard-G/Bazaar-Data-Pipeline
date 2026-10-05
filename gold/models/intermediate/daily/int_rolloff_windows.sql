@@ -9,6 +9,9 @@
     A day reads only its own quotes. A cluster of falls that starts within rolloff_quiet_seconds
     of the day's first snapshot is the tail of the previous day's last batch, so it is a window
     whatever its size (is_carried_in).
+
+    A reset's blank totals are not falls, so reset snapshots are left out and the snapshot after
+    one is compared with the one before it (int_weekly_total_resets).
 #}
 {{ config(partitions=[run_day()]) }}
 
@@ -19,6 +22,11 @@ WITH week_changes AS (
     quick_sell_moving_week - LAG(quick_sell_moving_week) OVER by_product AS sell_week_change
   FROM {{ ref('stg_quotes') }}
   WHERE dt = {{ run_day() }}
+    AND source_timestamp NOT IN (
+      SELECT source_timestamp
+      FROM {{ ref('int_weekly_total_resets') }}
+      WHERE dt = {{ run_day() }}
+    )
   WINDOW by_product AS (PARTITION BY product_id ORDER BY source_timestamp)
 ),
 
