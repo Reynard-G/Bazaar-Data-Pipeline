@@ -228,6 +228,86 @@
       ],
       "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
       "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "${product:text}: net margin after tax at each hour's close",
+      "description": "Sell offer x (1 - tax) - buy order, over the buy order. The tax is the one in force at the hour's last snapshot.",
+      "gridPos": {"x": 0, "y": 29, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hour_start AS time,\n  net_margin_pct AS net_margin\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}}
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Instant buys and sells per hour, estimated from exact intervals",
+      "description": "Each hour's exact volume scaled to 3,600 seconds; missing when exact intervals cover under 10 minutes.",
+      "gridPos": {"x": 12, "y": 29, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hour_start AS time,\n  instant_buys_per_hour_estimate AS instant_buys,\n  instant_sells_per_hour_estimate AS instant_sells\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Top-of-book competition per hour",
+      "description": "Outbids of the best buy order and undercuts of the best sell offer, per hour observed. A move reversed within 20 seconds is invisible, so these are lower bounds.",
+      "gridPos": {"x": 0, "y": 37, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hour_start AS time,\n  buy_outbids_per_hour AS buy_outbids,\n  sell_undercuts_per_hour AS sell_undercuts\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Median time a best price held",
+      "description": "Over runs that both started and ended with an observed move, by the hour they started.",
+      "gridPos": {"x": 12, "y": 37, "w": 12, "h": 8},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hour_start AS time,\n  buy_top_tenure_median_seconds AS buy_order,\n  sell_top_tenure_median_seconds AS sell_offer\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {"defaults": {"unit": "s", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
     }
   ]
 }
