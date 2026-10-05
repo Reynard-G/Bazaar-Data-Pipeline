@@ -19,16 +19,16 @@ unit_tests:
         - {product_id: A, bucket_start: "2026-09-21 12:00:00", best_buy_open: 9.6, best_buy_high: 10.2, best_buy_low: 9.5, best_buy_close: 10.1, best_sell_open: 12, best_sell_high: 12.7, best_sell_low: 12, best_sell_close: 12.6, crossed_count: 1, instant_buy_volume: 10, instant_buy_volume_basis: exact, instant_sell_volume: 5, instant_sell_volume_basis: lower_bound, sample_count: 8, market_snapshot_count: 9}
         - {product_id: A, bucket_start: "2026-09-21 13:00:00", best_buy_open: 10.1, best_buy_high: 10.1, best_buy_low: 10.1, best_buy_close: 10.1, best_sell_open: 12.6, best_sell_high: 12.6, best_sell_low: 12.6, best_sell_close: 12.6, crossed_count: 0, instant_buy_volume: 0, instant_buy_volume_basis: exact, instant_sell_volume: 0, instant_sell_volume_basis: exact, sample_count: 3, market_snapshot_count: 3}
 
-  - name: daily_candles_roll_up_minutes
-    description: The day opens at its first minute's open and closes at its last minute's close.
+  - name: daily_candles_roll_up_hours
+    description: The day opens at its first hour's open and closes at its last hour's close.
     model: gold_quote_candles_1d
     overrides:
       vars: {day: "2026-09-21"}
     given:
-      - input: ref('gold_quote_candles_1m')
+      - input: ref('gold_quote_candles_1h')
         rows:
-          - {product_id: A, bucket_start: "2026-09-21 00:00:00", best_buy_open: 9, best_buy_high: 9.5, best_buy_low: 8.5, best_buy_close: 9.2, best_sell_open: 11, best_sell_high: 11, best_sell_low: 11, best_sell_close: 11, crossed_count: 0, instant_buy_volume: 7, instant_buy_volume_basis: lower_bound, instant_sell_volume: 1, instant_sell_volume_basis: exact, sample_count: 3, market_snapshot_count: 3, dt: "2026-09-21"}
-          - {product_id: A, bucket_start: "2026-09-21 23:59:00", best_buy_open: 10, best_buy_high: 10.4, best_buy_low: 10, best_buy_close: 10.3, best_sell_open: 12, best_sell_high: 12.2, best_sell_low: 12, best_sell_close: 12.1, crossed_count: 0, instant_buy_volume: 2, instant_buy_volume_basis: exact, instant_sell_volume: 4, instant_sell_volume_basis: exact, sample_count: 3, market_snapshot_count: 3, dt: "2026-09-21"}
+          - {product_id: A, bucket_start: "2026-09-21 00:00:00", best_buy_open: 9, best_buy_high: 9.5, best_buy_low: 8.5, best_buy_close: 9.2, best_sell_open: 11, best_sell_high: 11, best_sell_low: 11, best_sell_close: 11, crossed_count: 0, instant_buy_volume: 7, instant_buy_volume_basis: lower_bound, instant_sell_volume: 1, instant_sell_volume_basis: exact, sample_count: 180, market_snapshot_count: 180, dt: "2026-09-21"}
+          - {product_id: A, bucket_start: "2026-09-21 23:00:00", best_buy_open: 10, best_buy_high: 10.4, best_buy_low: 10, best_buy_close: 10.3, best_sell_open: 12, best_sell_high: 12.2, best_sell_low: 12, best_sell_close: 12.1, crossed_count: 0, instant_buy_volume: 2, instant_buy_volume_basis: exact, instant_sell_volume: 4, instant_sell_volume_basis: exact, sample_count: 180, market_snapshot_count: 180, dt: "2026-09-21"}
     expect:
       rows:
-        - {product_id: A, bucket_start: "2026-09-21 00:00:00", best_buy_open: 9, best_buy_high: 10.4, best_buy_low: 8.5, best_buy_close: 10.3, best_sell_open: 11, best_sell_close: 12.1, instant_buy_volume: 9, instant_buy_volume_basis: lower_bound, instant_sell_volume: 5, instant_sell_volume_basis: exact, sample_count: 6, market_snapshot_count: 6}
+        - {product_id: A, bucket_start: "2026-09-21 00:00:00", best_buy_open: 9, best_buy_high: 10.4, best_buy_low: 8.5, best_buy_close: 10.3, best_sell_open: 11, best_sell_close: 12.1, instant_buy_volume: 9, instant_buy_volume_basis: lower_bound, instant_sell_volume: 5, instant_sell_volume_basis: exact, sample_count: 360, market_snapshot_count: 360}

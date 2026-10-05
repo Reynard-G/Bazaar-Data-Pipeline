@@ -28,6 +28,17 @@ vars:
   # its falls are hidden, so its volume counts only as a lower bound. The longest stretch
   # without roll-off on 2026-09-21 was 24.3 minutes.
   volume_gap_lower_bound_seconds: 1800
+  # Consecutive snapshots further apart than this are a collection gap, not a quiet market:
+  # one missed publication (40 s) is bridged (design doc 3.3.7, 3.3.11).
+  max_bridge_seconds: 45
+  # A product whose slower side trades less than this in a week is thin and left out of the
+  # rankings: 10 an hour (Reynard, 2026-10-02).
+  thin_demand_per_week: 1680
+  # An hour's volume estimate needs at least this many seconds of exact intervals.
+  volume_estimate_min_seconds: 600
+  # avg_price_7d needs at least this many hourly closing mids.
+  avg_price_min_hours: 24
+  ranking_size: 100
 
 models:
   bazaar_gold:
@@ -40,7 +51,7 @@ models:
       daily:
         +materialized: incremental
         +incremental_strategy: insert_overwrite
-        +partition_by: {field: dt, data_type: date}
+        +partition_by: {field: dt, data_type: date, copy_partitions: true}
         +on_schema_change: fail
         # --full-refresh would rebuild the whole table from the one day's SQL and lose every
         # other day. A deliberate schema change means dropping the table by hand and
@@ -53,7 +64,7 @@ models:
       +schema: gold
       +materialized: incremental
       +incremental_strategy: insert_overwrite
-      +partition_by: {field: dt, data_type: date}
+      +partition_by: {field: dt, data_type: date, copy_partitions: true}
       +cluster_by: [product_id]
       +on_schema_change: fail
       +full_refresh: false
