@@ -31,10 +31,10 @@ unit_tests:
     given:
       - input: ref('gold_product_hourly')
         rows:
-          - {product_id: UP, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.3, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: DOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: -0.4, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: FLAT, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.0, is_guarded: false, dt: "2026-09-28"}
-          - {product_id: UNKNOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: null, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: UP, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.3, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: DOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: -0.4, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: FLAT, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.0, is_thin: false, is_guarded: false, dt: "2026-09-28"}
+          - {product_id: UNKNOWN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: null, is_thin: false, is_guarded: false, dt: "2026-09-28"}
       - input: ref('gold_products')
         rows: []
     expect:
@@ -42,3 +42,26 @@ unit_tests:
         - {rank: 1, product_id: DOWN, mid_change_24h_pct: -0.4}
         - {rank: 2, product_id: UP, mid_change_24h_pct: 0.3}
         - {rank: 3, product_id: FLAT, mid_change_24h_pct: 0.0}
+
+  - name: movers_keep_price_banded_rows_but_not_thin_ones
+    description: >
+      A move can be real, after a game update for example (Reynard, 2026-10-05), so movers
+      leave out only thin rows and carry the band flags. SPIKE doubled past the popup band
+      but trades enough, so it leads with its flag; THIN and UNKNOWN_DEMAND stay out.
+    model: top_movers
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: SPIKE, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 4.9, is_thin: false, is_above_popup_band: true, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: THIN, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 2.0, is_thin: true, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: UNKNOWN_DEMAND, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 1.5, is_thin: null, is_above_popup_band: false, is_below_dump_band: false, is_guarded: true, dt: "2026-09-28"}
+          - {product_id: STEADY, hour_start: "2026-09-28 12:00:00", mid_change_24h_pct: 0.1, is_thin: false, is_above_popup_band: false, is_below_dump_band: false, is_guarded: false, dt: "2026-09-28"}
+      - input: ref('gold_products')
+        rows: []
+    expect:
+      rows:
+        - {rank: 1, product_id: SPIKE, mid_change_24h_pct: 4.9, is_above_popup_band: true}
+        - {rank: 2, product_id: STEADY, mid_change_24h_pct: 0.1, is_above_popup_band: false}
+
