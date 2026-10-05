@@ -1,0 +1,195 @@
+unit_tests:
+  - name: hourly_margin_taxes_the_sale_only
+    description: >
+      Under a 5% tax the margin is 1100 x 0.95 - 1000 = 45 coins, 4.5%; taxing the buy leg too
+      would give -5. Review Focus 1: a side with no close leaves the mid and the margin NULL.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: TAXED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: ONE_SIDED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 50, best_sell_close: null, best_sell_high: null, best_sell_low: null, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: TAXED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: ONE_SIDED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: TAXED, bazaar_tax_rate: 0.05, mid_price_close: 1050, net_margin_coins: 45, net_margin_pct: 0.045}
+        - {product_id: ONE_SIDED, bazaar_tax_rate: 0.05, mid_price_close: null, net_margin_coins: null, net_margin_pct: null}
+
+  - name: hourly_tax_at_a_regime_boundary
+    description: >
+      Review Focus 3. A regime interval starts at 12:59:40, BOUNDARY's last snapshot, so its
+      tax applies there; EARLY's last snapshot, 20 s before, keeps the old tax.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: BOUNDARY, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: EARLY, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: BOUNDARY, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: EARLY, source_timestamp: "2026-09-28 12:59:20", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: "2026-09-28 12:59:40", bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+          - {valid_from: "2026-09-28 12:59:40", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: assumed_base}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: BOUNDARY, close_at: "2026-09-28 12:59:40", bazaar_tax_rate: 0.05, tax_basis: assumed_base}
+        - {product_id: EARLY, close_at: "2026-09-28 12:59:20", bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+
+  - name: hourly_history_changes_average_and_bands
+    description: >
+      HIST closes at mid 300 after mids of 100, 150 and 200 at 168, 24 and 1 hours before:
+      changes of 2.0, 1.0 and 0.5, and an average of 150 that its 310 sell close exceeds
+      twice over. DUMP's 40 buy close is under half its average of 100. Review Focus 2: NEW
+      has no history, so no average and no price bands, and only demand could guard it.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28", avg_price_min_hours: 3}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: HIST, bucket_start: "2026-09-21 00:00:00", best_buy_close: 90, best_sell_close: 110, best_sell_high: 110, best_sell_low: 110, dt: "2026-09-21"}
+          - {product_id: HIST, bucket_start: "2026-09-27 00:00:00", best_buy_close: 140, best_sell_close: 160, best_sell_high: 160, best_sell_low: 160, dt: "2026-09-27"}
+          - {product_id: HIST, bucket_start: "2026-09-27 23:00:00", best_buy_close: 190, best_sell_close: 210, best_sell_high: 210, best_sell_low: 210, dt: "2026-09-27"}
+          - {product_id: HIST, bucket_start: "2026-09-28 00:00:00", best_buy_close: 290, best_sell_close: 310, best_sell_high: 310, best_sell_low: 310, dt: "2026-09-28"}
+          - {product_id: DUMP, bucket_start: "2026-09-21 00:00:00", best_buy_close: 90, best_sell_close: 110, best_sell_high: 110, best_sell_low: 110, dt: "2026-09-21"}
+          - {product_id: DUMP, bucket_start: "2026-09-27 00:00:00", best_buy_close: 90, best_sell_close: 110, best_sell_high: 110, best_sell_low: 110, dt: "2026-09-27"}
+          - {product_id: DUMP, bucket_start: "2026-09-27 23:00:00", best_buy_close: 90, best_sell_close: 110, best_sell_high: 110, best_sell_low: 110, dt: "2026-09-27"}
+          - {product_id: DUMP, bucket_start: "2026-09-28 00:00:00", best_buy_close: 40, best_sell_close: 160, best_sell_high: 160, best_sell_low: 160, dt: "2026-09-28"}
+          - {product_id: NEW, bucket_start: "2026-09-28 00:00:00", best_buy_close: 95, best_sell_close: 105, best_sell_high: 105, best_sell_low: 105, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: HIST, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: DUMP, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: NEW, source_timestamp: "2026-09-28 00:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: HIST, mid_change_1h_pct: 0.5, mid_change_24h_pct: 1.0, mid_change_7d_pct: 2.0, avg_price_7d: 150, is_above_popup_band: true, is_below_dump_band: false, is_guarded: true}
+        - {product_id: DUMP, mid_change_1h_pct: 0.0, mid_change_24h_pct: 0.0, mid_change_7d_pct: 0.0, avg_price_7d: 100, is_above_popup_band: false, is_below_dump_band: true, is_guarded: true}
+        - {product_id: NEW, mid_change_1h_pct: null, mid_change_24h_pct: null, mid_change_7d_pct: null, avg_price_7d: null, is_above_popup_band: null, is_below_dump_band: null, is_guarded: false}
+
+  - name: hourly_volume_coverage_and_estimate
+    description: >
+      COVERED has 600 s of exact intervals holding 50 instant buys and 10 instant sells:
+      estimates of 300 and 60 an hour; its lower-bound interval adds nothing. SHORT's 300
+      exact seconds are under volume_estimate_min_seconds, so it has no estimate. Review
+      Focus 4: WINDOWED has no exact interval, so all of it is NULL, never 0.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: COVERED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: SHORT, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: WINDOWED, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: SHORT, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows:
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:10:00", interval_seconds: 300, instant_buys: 20, instant_buys_basis: exact, instant_sells: 10, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:15:00", interval_seconds: 300, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:30:00", interval_seconds: 20, instant_buys: 99, instant_buys_basis: lower_bound, instant_sells: 99, instant_sells_basis: lower_bound, dt: "2026-09-28"}
+          - {product_id: SHORT, source_timestamp: "2026-09-28 12:10:00", interval_seconds: 300, instant_buys: 5, instant_buys_basis: exact, instant_sells: 5, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:00", interval_seconds: 20, instant_buys: 7, instant_buys_basis: lower_bound, instant_sells: 7, instant_sells_basis: lower_bound, dt: "2026-09-28"}
+          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:20", interval_seconds: 20, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-28"}
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: COVERED, instant_buys_exact: 50, instant_buys_exact_seconds: 600, instant_buys_per_hour_estimate: 300, instant_sells_exact: 10, instant_sells_per_hour_estimate: 60}
+        - {product_id: SHORT, instant_buys_exact: 5, instant_buys_exact_seconds: 300, instant_buys_per_hour_estimate: null, instant_sells_exact: 5, instant_sells_per_hour_estimate: null}
+        - {product_id: WINDOWED, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_buys_per_hour_estimate: null, instant_sells_exact: null, instant_sells_per_hour_estimate: null}
+
+  - name: hourly_competition_rates_and_demand_score
+    description: >
+      BUSY's 3 outbids over 1,800 observed seconds are 6 an hour. Review Focus 5: DARK was not
+      observed, so its rates are NULL. The score is the 45-coin margin times the slower side
+      an hour: 10 for BUSY (1,680 a week, exactly the thin floor, so not thin), 5 for DARK
+      (thin, so guarded), and BULK's 100,000 capped at one order of 71,680 units.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: BUSY, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: DARK, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+          - {product_id: BULK, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: BUSY, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 3360, quick_sell_moving_week: 1680, dt: "2026-09-28"}
+          - {product_id: DARK, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 1680, quick_sell_moving_week: 840, dt: "2026-09-28"}
+          - {product_id: BULK, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800000, quick_sell_moving_week: 16800000, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows:
+          - {product_id: BUSY, hour_start: "2026-09-28 12:00:00", buy_outbids: 3, buy_retreats: 1, buy_observed_seconds: 1800, sell_undercuts: 6, sell_retreats: 0, sell_observed_seconds: 3600, buy_top_tenure_median_seconds: 40, sell_top_tenure_median_seconds: 20, dt: "2026-09-28"}
+          - {product_id: DARK, hour_start: "2026-09-28 12:00:00", buy_outbids: 0, buy_retreats: 0, buy_observed_seconds: 0, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 0, buy_top_tenure_median_seconds: null, sell_top_tenure_median_seconds: null, dt: "2026-09-28"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+    expect:
+      rows:
+        - {product_id: BUSY, buy_outbids_per_hour: 6, buy_retreats_per_hour: 2, sell_undercuts_per_hour: 6, sell_retreats_per_hour: 0, margin_coins_per_hour: 450, is_thin: false, is_guarded: false}
+        - {product_id: DARK, buy_outbids_per_hour: null, buy_retreats_per_hour: null, sell_undercuts_per_hour: null, sell_retreats_per_hour: null, margin_coins_per_hour: 225, is_thin: true, is_guarded: true}
+        - {product_id: BULK, buy_outbids_per_hour: null, buy_retreats_per_hour: null, sell_undercuts_per_hour: null, sell_retreats_per_hour: null, margin_coins_per_hour: 3225600, is_thin: false, is_guarded: false}

@@ -1,0 +1,25 @@
+models:
+  - name: gold_product_hourly
+    description: >
+      One row per product and hour: closing prices and mid with their changes, the net margin
+      after the tax at the hour's last snapshot, demand from Hypixel's weekly totals, the
+      hour's exact volume with an hourly estimate, the buyout guard, and top-of-book
+      competition. Percentages are fractions. Design doc 3.3.6 and 3.3.11.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(hour_start AS STRING))"
+    columns:
+      - name: is_guarded
+        description: Above the popup band, below the dump band, or thin; unknown demand counts as thin. Rankings leave these rows out.
+        data_tests: [not_null]
+      - name: tax_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['reviewed', 'assumed_base']
+      - name: margin_coins_per_hour
+        description: >
+          net_margin_coins x the slower side's weekly total / 168, at most one order of
+          max_units_per_order: coins an hour if every unit of the slower side went through
+          this flip.
