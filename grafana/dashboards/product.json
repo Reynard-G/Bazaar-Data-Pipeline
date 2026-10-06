@@ -43,6 +43,30 @@
         ],
         "multi": false,
         "includeAll": false
+      },
+      {
+        "name": "time_zone",
+        "label": "Time zone",
+        "type": "custom",
+        "query": "UTC,America/Los_Angeles,America/Denver,America/Chicago,America/New_York,America/Sao_Paulo,Europe/London,Europe/Berlin,Europe/Moscow,Asia/Dubai,Asia/Singapore,Asia/Tokyo,Australia/Sydney",
+        "current": {"text": "UTC", "value": "UTC"},
+        "options": [
+          {"text": "UTC", "value": "UTC", "selected": true},
+          {"text": "America/Los_Angeles", "value": "America/Los_Angeles", "selected": false},
+          {"text": "America/Denver", "value": "America/Denver", "selected": false},
+          {"text": "America/Chicago", "value": "America/Chicago", "selected": false},
+          {"text": "America/New_York", "value": "America/New_York", "selected": false},
+          {"text": "America/Sao_Paulo", "value": "America/Sao_Paulo", "selected": false},
+          {"text": "Europe/London", "value": "Europe/London", "selected": false},
+          {"text": "Europe/Berlin", "value": "Europe/Berlin", "selected": false},
+          {"text": "Europe/Moscow", "value": "Europe/Moscow", "selected": false},
+          {"text": "Asia/Dubai", "value": "Asia/Dubai", "selected": false},
+          {"text": "Asia/Singapore", "value": "Asia/Singapore", "selected": false},
+          {"text": "Asia/Tokyo", "value": "Asia/Tokyo", "selected": false},
+          {"text": "Australia/Sydney", "value": "Australia/Sydney", "selected": false}
+        ],
+        "multi": false,
+        "includeAll": false
       }
     ]
   },
@@ -308,6 +332,54 @@
       ],
       "fieldConfig": {"defaults": {"unit": "s", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
       "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
+    },
+    {
+      "id": 13,
+      "type": "table",
+      "title": "Median spread at the hourly close, by hour and weekday (${time_zone})",
+      "description": "Over the 28 days to the last gold day, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "gridPos": {"x": 0, "y": 45, "w": 24, "h": 9},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, median_spread_pct) AS median_spread_pct\nFROM `gold.gold_product_patterns_local`('${time_zone}')\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+        }
+      ],
+      "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "median_spread_pct", "emptyValue": "null"}}],
+      "fieldConfig": {
+        "defaults": {"unit": "percentunit", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
+        "overrides": [{"matcher": {"id": "byType", "options": "string"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "auto"}}]}]
+      },
+      "options": {"showHeader": true}
+    },
+    {
+      "id": 14,
+      "type": "table",
+      "title": "Instant buys per hour, mean by hour and weekday (${time_zone})",
+      "description": "Over the 28 days to the last gold day, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "gridPos": {"x": 0, "y": 54, "w": 24, "h": 9},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, mean_instant_buys_per_hour) AS mean_instant_buys_per_hour\nFROM `gold.gold_product_patterns_local`('${time_zone}')\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+        }
+      ],
+      "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "mean_instant_buys_per_hour", "emptyValue": "null"}}],
+      "fieldConfig": {
+        "defaults": {"unit": "short", "decimals": 0, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
+        "overrides": [{"matcher": {"id": "byType", "options": "string"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "auto"}}]}]
+      },
+      "options": {"showHeader": true}
     }
   ]
 }
