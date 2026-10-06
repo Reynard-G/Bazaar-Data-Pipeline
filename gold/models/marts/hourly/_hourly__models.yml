@@ -23,3 +23,18 @@ models:
           net_margin_coins x the slower side's weekly total / 168, at most one order of
           max_units_per_order: coins an hour if every unit of the slower side went through
           this flip.
+  - name: gold_market_hourly
+    description: >
+      The market as a whole, one row per hour: products listed, priced and unguarded, the
+      median net margin of the unguarded, and notional instant buys and sells. Design doc 3.3.15.
+    columns:
+      - name: hour_start
+        data_tests: [unique, not_null]
+      - name: median_net_margin_pct
+        description: Median net margin of the products not guarded, the ones the rankings could show.
+      - name: instant_buys_notional
+        description: >
+          Sum over products of instant_buys_per_hour_estimate x avg_price_7d: an activity index
+          in coins at average prices, not coins that changed hands.
+      - name: instant_buys_notional_products
+        description: Products with both an estimate and an average, the ones instant_buys_notional covers.

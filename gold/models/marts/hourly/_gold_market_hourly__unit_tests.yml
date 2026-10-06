@@ -1,0 +1,39 @@
+unit_tests:
+  - name: market_median_ignores_guarded_rows
+    description: >
+      The median is over the unguarded products with a margin: P1 and P2. P3 has an empty side
+      and P4's 500% margin is guarded; both still count as listed, and P4 as priced.
+    model: gold_market_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: P1, hour_start: "2026-09-28 12:00:00", is_guarded: false, net_margin_pct: 0.125, mid_price_close: 9, dt: "2026-09-28"}
+          - {product_id: P2, hour_start: "2026-09-28 12:00:00", is_guarded: false, net_margin_pct: 0.375, mid_price_close: 10, dt: "2026-09-28"}
+          - {product_id: P3, hour_start: "2026-09-28 12:00:00", is_guarded: false, net_margin_pct: null, mid_price_close: null, dt: "2026-09-28"}
+          - {product_id: P4, hour_start: "2026-09-28 12:00:00", is_guarded: true, net_margin_pct: 5.0, mid_price_close: 20, dt: "2026-09-28"}
+    expect:
+      rows:
+        - {hour_start: "2026-09-28 12:00:00", products_listed: 4, products_priced: 3, products_unguarded: 3, median_net_margin_pct: 0.25}
+
+  - name: market_notional_skips_products_missing_an_input
+    description: >
+      Each side's notional is estimate x 7-day average, summed over the products with both. Q2
+      has no average, Q3 no buy estimate, Q4 is guarded but counts, since the notional measures
+      activity. At 14:00 no product has both, so the notional is NULL and its coverage 0.
+    model: gold_market_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: Q1, hour_start: "2026-09-28 13:00:00", is_guarded: false, instant_buys_per_hour_estimate: 10, instant_sells_per_hour_estimate: 4, avg_price_7d: 8, dt: "2026-09-28"}
+          - {product_id: Q2, hour_start: "2026-09-28 13:00:00", is_guarded: false, instant_buys_per_hour_estimate: 5, instant_sells_per_hour_estimate: 3, avg_price_7d: null, dt: "2026-09-28"}
+          - {product_id: Q3, hour_start: "2026-09-28 13:00:00", is_guarded: false, instant_buys_per_hour_estimate: null, instant_sells_per_hour_estimate: 6, avg_price_7d: 2, dt: "2026-09-28"}
+          - {product_id: Q4, hour_start: "2026-09-28 13:00:00", is_guarded: true, instant_buys_per_hour_estimate: 1, instant_sells_per_hour_estimate: null, avg_price_7d: 100, dt: "2026-09-28"}
+          - {product_id: Q5, hour_start: "2026-09-28 14:00:00", is_guarded: false, instant_buys_per_hour_estimate: null, instant_sells_per_hour_estimate: null, avg_price_7d: 7, dt: "2026-09-28"}
+    expect:
+      rows:
+        - {hour_start: "2026-09-28 13:00:00", instant_buys_notional: 180, instant_buys_notional_products: 2, instant_sells_notional: 44, instant_sells_notional_products: 2}
+        - {hour_start: "2026-09-28 14:00:00", instant_buys_notional: null, instant_buys_notional_products: 0, instant_sells_notional: null, instant_sells_notional_products: 0}
