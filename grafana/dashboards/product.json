@@ -370,7 +370,7 @@
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "median_spread_pct", "emptyValue": "null"}}],
       "fieldConfig": {
-        "defaults": {"unit": "percentunit", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
+        "defaults": {"unit": "percentunit", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}, "mappings": [{"type": "special", "options": {"match": "null+nan", "result": {"text": " ", "color": "transparent", "index": 0}}}]},
         "overrides": [{"matcher": {"id": "byType", "options": "string"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "auto"}}]}]
       },
       "options": {"showHeader": true}
@@ -394,7 +394,7 @@
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "mean_instant_buys_per_hour", "emptyValue": "null"}}],
       "fieldConfig": {
-        "defaults": {"unit": "short", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
+        "defaults": {"unit": "short", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}, "mappings": [{"type": "special", "options": {"match": "null+nan", "result": {"text": " ", "color": "transparent", "index": 0}}}]},
         "overrides": [{"matcher": {"id": "byType", "options": "string"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "auto"}}]}]
       },
       "options": {"showHeader": true}
