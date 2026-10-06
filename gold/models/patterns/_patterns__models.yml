@@ -1,0 +1,23 @@
+models:
+  - name: gold_product_patterns
+    description: >
+      When each product's spread is widest and its demand highest: per UTC hour, for every day
+      ('ALL') and for each weekday, over the pattern_window_days ending at the day built.
+      Rebuilt in full each run. Design doc 3.3.12.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', day_group, '|', CAST(hour_of_day AS STRING))"
+    columns:
+      - name: day_group
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['ALL', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN']
+      - name: median_spread_pct
+        description: Median of (best_sell_close - best_buy_close) / best_buy_close, silver's spread_pct at each hour's close.
+      - name: positive_margin_share
+        description: The share of the cell's hours with a margin in which it is positive.
+      - name: is_sparse
+        description: Observed on fewer than pattern_min_days days; dashboards leave the cell blank.
+        data_tests: [not_null]

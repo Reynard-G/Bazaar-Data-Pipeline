@@ -43,6 +43,10 @@ vars:
   # avg_price_7d needs at least this many hourly closing mids.
   avg_price_min_hours: 24
   ranking_size: 100
+  # gold_product_patterns covers this many days ending at the day built.
+  pattern_window_days: 28
+  # A pattern cell observed on fewer days than this is sparse.
+  pattern_min_days: 3
 
 models:
   bazaar_gold:
@@ -65,6 +69,9 @@ models:
       +schema: gold
       +materialized: table
     rankings:
+      +schema: gold
+      +materialized: table
+    patterns:
       +schema: gold
       +materialized: table
     marts:
