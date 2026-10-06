@@ -67,6 +67,24 @@
         ],
         "multi": false,
         "includeAll": false
+      },
+      {
+        "name": "patterns_through",
+        "label": "Patterns through",
+        "type": "query",
+        "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+        "definition": "SELECT CAST(MAX(window_end) AS STRING) AS window_end FROM `gold.gold_product_patterns`",
+        "query": {
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT CAST(MAX(window_end) AS STRING) AS window_end FROM `gold.gold_product_patterns`",
+          "refId": "patterns_through"
+        },
+        "refresh": 1,
+        "hide": 2,
+        "multi": false,
+        "includeAll": false
       }
     ]
   },
@@ -336,8 +354,8 @@
     {
       "id": 13,
       "type": "table",
-      "title": "Median spread at the hourly close, by hour and weekday (${time_zone})",
-      "description": "Over the 28 days to the last gold day, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "title": "Median spread at the hourly close, by hour and weekday (${time_zone}, 28 days to ${patterns_through})",
+      "description": "Over the 28 days to the date in the title, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
       "gridPos": {"x": 0, "y": 45, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -360,8 +378,8 @@
     {
       "id": 14,
       "type": "table",
-      "title": "Instant buys per hour, mean by hour and weekday (${time_zone})",
-      "description": "Over the 28 days to the last gold day, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "title": "Instant buys per hour, mean by hour and weekday (${time_zone}, 28 days to ${patterns_through})",
+      "description": "Over the 28 days to the date in the title, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
       "gridPos": {"x": 0, "y": 54, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -376,7 +394,7 @@
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "mean_instant_buys_per_hour", "emptyValue": "null"}}],
       "fieldConfig": {
-        "defaults": {"unit": "short", "decimals": 0, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
+        "defaults": {"unit": "short", "decimals": 1, "color": {"mode": "continuous-YlRd"}, "custom": {"align": "center", "cellOptions": {"type": "color-background"}}},
         "overrides": [{"matcher": {"id": "byType", "options": "string"}, "properties": [{"id": "custom.cellOptions", "value": {"type": "auto"}}]}]
       },
       "options": {"showHeader": true}

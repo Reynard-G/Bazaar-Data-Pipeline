@@ -27,7 +27,7 @@ unit_tests:
     description: >
       The window is the day built minus 27 to the day built: 2026-08-31 (minus 28) and
       2026-09-29 (the day after) are out. Sunday 23:00 and Monday 00:00 UTC fall in different
-      cells, and three days reach pattern_min_days.
+      cells, three days reach pattern_min_days, and every row records the window's end.
     model: gold_product_patterns
     overrides:
       vars: {day: "2026-09-28"}
@@ -42,11 +42,11 @@ unit_tests:
           - {product_id: B, hour_start: "2026-09-29 00:00:00", dt: "2026-09-29"}
     expect:
       rows:
-        - {product_id: B, day_group: ALL, hour_of_day: 0, days_observed: 3, hours_observed: 3, is_sparse: false}
-        - {product_id: B, day_group: TUE, hour_of_day: 0, days_observed: 2, hours_observed: 2, is_sparse: true}
-        - {product_id: B, day_group: MON, hour_of_day: 0, days_observed: 1, hours_observed: 1, is_sparse: true}
-        - {product_id: B, day_group: ALL, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true}
-        - {product_id: B, day_group: SUN, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true}
+        - {product_id: B, day_group: ALL, hour_of_day: 0, days_observed: 3, hours_observed: 3, is_sparse: false, window_end: "2026-09-28"}
+        - {product_id: B, day_group: TUE, hour_of_day: 0, days_observed: 2, hours_observed: 2, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: MON, hour_of_day: 0, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: ALL, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: SUN, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
 
   - name: patterns_local_relabels_across_the_week_end
     description: >

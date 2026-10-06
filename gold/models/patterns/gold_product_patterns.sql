@@ -2,8 +2,8 @@
     When each product's spread is widest and its demand highest (design doc 3.3.12): per UTC
     hour, for every day and for each weekday, over the pattern_window_days ending at the day
     built. Every hour counts, guarded or not, since the patterns describe the product rather
-    than flips. A backfill runs in date order, so the table it leaves describes the newest
-    window.
+    than flips. window_end records the day built, so a dashboard can state the window: a
+    backfill of older days rewinds the table until the newest day is built again.
 #}
 {{ config(cluster_by=['product_id']) }}
 
@@ -48,6 +48,7 @@ SELECT
   AVG(buy_outbids_per_hour) AS mean_buy_outbids_per_hour,
   AVG(sell_undercuts_per_hour) AS mean_sell_undercuts_per_hour,
   SAFE_DIVIDE(COUNTIF(net_margin_pct > 0), COUNT(net_margin_pct)) AS positive_margin_share,
-  COUNT(DISTINCT observed_on) < {{ var('pattern_min_days') }} AS is_sparse
+  COUNT(DISTINCT observed_on) < {{ var('pattern_min_days') }} AS is_sparse,
+  {{ run_day() }} AS window_end
 FROM cells
 GROUP BY product_id, day_group, hour_of_day
