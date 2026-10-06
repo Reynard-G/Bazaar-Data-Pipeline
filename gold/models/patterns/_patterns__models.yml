@@ -21,3 +21,7 @@ models:
       - name: is_sparse
         description: Observed on fewer than pattern_min_days days; dashboards leave the cell blank.
         data_tests: [not_null]
+  - name: gold_product_patterns_local
+    description: >
+      Table function: gold_product_patterns relabelled from UTC to time_zone at the zone's
+      whole-hour offset now. A zone with a half-hour offset returns no rows. Design doc 3.3.12.

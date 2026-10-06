@@ -47,3 +47,39 @@ unit_tests:
         - {product_id: B, day_group: MON, hour_of_day: 0, days_observed: 1, hours_observed: 1, is_sparse: true}
         - {product_id: B, day_group: ALL, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true}
         - {product_id: B, day_group: SUN, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true}
+
+  - name: patterns_local_relabels_across_the_week_end
+    description: >
+      At UTC-5 (Etc/GMT+5, whose POSIX sign is inverted), Monday 02:00 UTC is Sunday 21:00,
+      Sunday 23:00 is Sunday 18:00, Saturday 04:00 is Friday 23:00, and an 'ALL' row moves by
+      hour alone.
+    model: gold_product_patterns_local
+    overrides:
+      macros:
+        pattern_time_zone: "'Etc/GMT+5'"
+    given:
+      - input: ref('gold_product_patterns')
+        rows:
+          - {product_id: A, day_group: MON, hour_of_day: 2, median_spread_pct: 0.25}
+          - {product_id: A, day_group: SUN, hour_of_day: 23, median_spread_pct: 0.5}
+          - {product_id: A, day_group: SAT, hour_of_day: 4, median_spread_pct: 0.75}
+          - {product_id: A, day_group: ALL, hour_of_day: 3, median_spread_pct: 0.125}
+    expect:
+      rows:
+        - {product_id: A, day_group: SUN, hour_of_day: 21, median_spread_pct: 0.25}
+        - {product_id: A, day_group: SUN, hour_of_day: 18, median_spread_pct: 0.5}
+        - {product_id: A, day_group: FRI, hour_of_day: 23, median_spread_pct: 0.75}
+        - {product_id: A, day_group: ALL, hour_of_day: 22, median_spread_pct: 0.125}
+
+  - name: patterns_local_refuses_a_half_hour_zone
+    description: India is 5 h 30 min ahead, so no UTC hour maps to one local hour.
+    model: gold_product_patterns_local
+    overrides:
+      macros:
+        pattern_time_zone: "'Asia/Kolkata'"
+    given:
+      - input: ref('gold_product_patterns')
+        rows:
+          - {product_id: A, day_group: MON, hour_of_day: 2, median_spread_pct: 0.25}
+    expect:
+      rows: []
