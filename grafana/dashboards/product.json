@@ -115,7 +115,7 @@
           "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_open AS open,\n  best_sell_high AS high,\n  best_sell_low AS low,\n  best_sell_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
         }
       ],
-      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1}, "overrides": []},
+      "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1}, "overrides": []},
       "options": {
         "mode": "candles",
         "candleStyle": "candles",
@@ -141,7 +141,7 @@
           "rawSql": "SELECT\n  bucket_start AS time,\n  best_buy_open AS open,\n  best_buy_high AS high,\n  best_buy_low AS low,\n  best_buy_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
         }
       ],
-      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1}, "overrides": []},
+      "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1}, "overrides": []},
       "options": {
         "mode": "candles",
         "candleStyle": "candles",
@@ -169,7 +169,8 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "locale",
+          "decimals": 0,
           "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 1, "stacking": {"mode": "normal", "group": "A"}, "spanNulls": false}
         },
         "overrides": [
@@ -197,7 +198,8 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "locale",
+          "decimals": 0,
           "custom": {"drawStyle": "bars", "fillOpacity": 80, "lineWidth": 1, "stacking": {"mode": "normal", "group": "A"}, "spanNulls": false}
         },
         "overrides": [
@@ -224,7 +226,7 @@
           "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_close - best_buy_close AS spread\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
         }
       ],
-      "fieldConfig": {"defaults": {"unit": "short", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
+      "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
       "options": {"legend": {"showLegend": false, "displayMode": "list", "placement": "bottom"}}
     },
     {
@@ -244,7 +246,7 @@
           "rawSql": "SELECT\n  bucket_start AS time,\n  sample_count AS product,\n  market_snapshot_count AS market\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
         }
       ],
-      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "fieldConfig": {"defaults": {"unit": "locale", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
       "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}}
     },
     {
@@ -284,7 +286,7 @@
           "rawSql": "SELECT\n  hour_start AS time,\n  instant_buys_per_hour_estimate AS instant_buys,\n  instant_sells_per_hour_estimate AS instant_sells\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
         }
       ],
-      "fieldConfig": {"defaults": {"unit": "short", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
+      "fieldConfig": {"defaults": {"unit": "locale", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
       "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
     },
     {

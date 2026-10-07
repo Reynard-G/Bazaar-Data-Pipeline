@@ -32,8 +32,9 @@
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, margin_coins_per_hour, net_margin_coins, net_margin_pct, instant_buys_7d, instant_sells_7d, best_buy_close, best_sell_close, buy_outbids_per_hour, sell_undercuts_per_hour, tax_basis FROM `gold.top_margin_x_demand` ORDER BY rank"}],
       "fieldConfig": {
-        "defaults": {"decimals": 1},
+        "defaults": {"unit": "locale", "decimals": 1},
         "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"}, "properties": [{"id": "decimals", "value": 0}]},
           {"matcher": {"id": "byName", "options": "net_margin_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
@@ -47,8 +48,9 @@
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, net_margin_pct, net_margin_coins, instant_buys_7d, instant_sells_7d FROM `gold.top_margin_pct` ORDER BY rank"}],
       "fieldConfig": {
-        "defaults": {"decimals": 1},
+        "defaults": {"unit": "locale", "decimals": 1},
         "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"}, "properties": [{"id": "decimals", "value": 0}]},
           {"matcher": {"id": "byName", "options": "net_margin_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
@@ -62,8 +64,9 @@
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, net_margin_coins, net_margin_pct, instant_buys_7d, instant_sells_7d FROM `gold.top_margin_coins` ORDER BY rank"}],
       "fieldConfig": {
-        "defaults": {"decimals": 1},
+        "defaults": {"unit": "locale", "decimals": 1},
         "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"}, "properties": [{"id": "decimals", "value": 0}]},
           {"matcher": {"id": "byName", "options": "net_margin_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
@@ -77,8 +80,9 @@
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, instant_buys_7d, instant_sells_7d, net_margin_pct FROM `gold.top_demand` ORDER BY rank"}],
       "fieldConfig": {
-        "defaults": {"decimals": 1},
+        "defaults": {"unit": "locale", "decimals": 1},
         "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"}, "properties": [{"id": "decimals", "value": 0}]},
           {"matcher": {"id": "byName", "options": "net_margin_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
@@ -92,8 +96,9 @@
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [{"refId": "A", "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"}, "editorMode": "code", "format": 1, "rawQuery": true, "rawSql": "SELECT rank, display_name, product_id, book_change_24h_pct, buy_change_24h_pct, sell_change_24h_pct, is_above_popup_band, is_below_dump_band, instant_buys_7d, instant_sells_7d FROM `gold.top_movers` ORDER BY rank"}],
       "fieldConfig": {
-        "defaults": {"decimals": 1},
+        "defaults": {"unit": "locale", "decimals": 1},
         "overrides": [
+          {"matcher": {"id": "byRegexp", "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"}, "properties": [{"id": "decimals", "value": 0}]},
           {"matcher": {"id": "byRegexp", "options": ".*_change_24h_pct"}, "properties": [{"id": "unit", "value": "percentunit"}]},
           {"matcher": {"id": "byName", "options": "display_name"}, "properties": [{"id": "links", "value": [{"title": "Product page", "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"}]}]}
         ]
