@@ -83,3 +83,41 @@ unit_tests:
           - {product_id: A, day_group: MON, hour_of_day: 2, median_spread_pct: 0.25}
     expect:
       rows: []
+
+  - name: patterns_local_relabels_ahead_of_utc
+    description: >
+      At UTC+11 (Etc/GMT-11), Sunday 23:00 UTC is Monday 10:00, Saturday 20:00 is Sunday 07:00,
+      and an 'ALL' row at 15 moves to 02, so a shift past the week's end wraps forward too.
+    model: gold_product_patterns_local
+    overrides:
+      macros:
+        pattern_time_zone: "'Etc/GMT-11'"
+    given:
+      - input: ref('gold_product_patterns')
+        rows:
+          - {product_id: A, day_group: SUN, hour_of_day: 23, median_spread_pct: 0.25}
+          - {product_id: A, day_group: SAT, hour_of_day: 20, median_spread_pct: 0.5}
+          - {product_id: A, day_group: ALL, hour_of_day: 15, median_spread_pct: 0.125}
+    expect:
+      rows:
+        - {product_id: A, day_group: MON, hour_of_day: 10, median_spread_pct: 0.25}
+        - {product_id: A, day_group: SUN, hour_of_day: 7, median_spread_pct: 0.5}
+        - {product_id: A, day_group: ALL, hour_of_day: 2, median_spread_pct: 0.125}
+
+  - name: patterns_local_accepts_grafanas_lowercase_utc
+    description: >
+      Grafana's ${__timezone} says 'utc' for UTC, which BigQuery rejects as a time zone; the
+      function reads it as UTC and leaves every cell where it is.
+    model: gold_product_patterns_local
+    overrides:
+      macros:
+        pattern_time_zone: "'utc'"
+    given:
+      - input: ref('gold_product_patterns')
+        rows:
+          - {product_id: A, day_group: MON, hour_of_day: 2, median_spread_pct: 0.25}
+          - {product_id: A, day_group: ALL, hour_of_day: 3, median_spread_pct: 0.125}
+    expect:
+      rows:
+        - {product_id: A, day_group: MON, hour_of_day: 2, median_spread_pct: 0.25}
+        - {product_id: A, day_group: ALL, hour_of_day: 3, median_spread_pct: 0.125}

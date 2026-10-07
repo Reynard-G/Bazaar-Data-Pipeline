@@ -11,7 +11,8 @@
 WITH zone AS (
   SELECT
     TIMESTAMP_DIFF(
-      TIMESTAMP(DATETIME(CURRENT_TIMESTAMP(), {{ pattern_time_zone() }})),
+      -- Grafana's ${__timezone} says 'utc', which BigQuery rejects.
+      TIMESTAMP(DATETIME(CURRENT_TIMESTAMP(), IF(LOWER({{ pattern_time_zone() }}) = 'utc', 'UTC', {{ pattern_time_zone() }}))),
       CURRENT_TIMESTAMP(),
       MINUTE
     ) AS offset_minutes
