@@ -17,11 +17,11 @@ unit_tests:
           - {product_id: C, hour_start: "2026-09-28 12:00:00", best_buy_close: null, best_sell_close: 11, net_margin_pct: null, instant_buys_per_hour_estimate: null, instant_sells_per_hour_estimate: null, buy_outbids_per_hour: null, sell_undercuts_per_hour: null, dt: "2026-09-28"}
     expect:
       rows:
-        - {product_id: A, day_group: ALL, hour_of_day: 12, days_observed: 4, hours_observed: 4, median_spread_pct: 0.3125, median_net_margin_pct: 0.09375, mean_instant_buys_per_hour: 250, mean_instant_sells_per_hour: 70, mean_buy_outbids_per_hour: 3, mean_sell_undercuts_per_hour: 4, positive_margin_share: 0.75, is_sparse: false}
-        - {product_id: A, day_group: MON, hour_of_day: 12, days_observed: 2, hours_observed: 2, median_spread_pct: 0.25, median_net_margin_pct: -0.09375, mean_instant_buys_per_hour: 200, mean_instant_sells_per_hour: 50, mean_buy_outbids_per_hour: 4, mean_sell_undercuts_per_hour: 6, positive_margin_share: 0.5, is_sparse: true}
-        - {product_id: A, day_group: SUN, hour_of_day: 12, days_observed: 2, hours_observed: 2, median_spread_pct: 0.375, median_net_margin_pct: 0.25, mean_instant_buys_per_hour: 300, mean_instant_sells_per_hour: 80, mean_buy_outbids_per_hour: 2, mean_sell_undercuts_per_hour: 2, positive_margin_share: 1.0, is_sparse: true}
-        - {product_id: C, day_group: ALL, hour_of_day: 12, days_observed: 1, hours_observed: 1, median_spread_pct: null, median_net_margin_pct: null, mean_instant_buys_per_hour: null, mean_instant_sells_per_hour: null, mean_buy_outbids_per_hour: null, mean_sell_undercuts_per_hour: null, positive_margin_share: null, is_sparse: true}
-        - {product_id: C, day_group: MON, hour_of_day: 12, days_observed: 1, hours_observed: 1, median_spread_pct: null, median_net_margin_pct: null, mean_instant_buys_per_hour: null, mean_instant_sells_per_hour: null, mean_buy_outbids_per_hour: null, mean_sell_undercuts_per_hour: null, positive_margin_share: null, is_sparse: true}
+        - {product_id: A, day_group: ALL, hour_of_day: 12, days_observed: 4, median_spread_pct: 0.3125, median_net_margin_pct: 0.09375, mean_instant_buys_per_hour: 250, mean_instant_sells_per_hour: 70, mean_buy_outbids_per_hour: 3, mean_sell_undercuts_per_hour: 4, positive_margin_share: 0.75, is_sparse: false}
+        - {product_id: A, day_group: MON, hour_of_day: 12, days_observed: 2, median_spread_pct: 0.25, median_net_margin_pct: -0.09375, mean_instant_buys_per_hour: 200, mean_instant_sells_per_hour: 50, mean_buy_outbids_per_hour: 4, mean_sell_undercuts_per_hour: 6, positive_margin_share: 0.5, is_sparse: true}
+        - {product_id: A, day_group: SUN, hour_of_day: 12, days_observed: 2, median_spread_pct: 0.375, median_net_margin_pct: 0.25, mean_instant_buys_per_hour: 300, mean_instant_sells_per_hour: 80, mean_buy_outbids_per_hour: 2, mean_sell_undercuts_per_hour: 2, positive_margin_share: 1.0, is_sparse: true}
+        - {product_id: C, day_group: ALL, hour_of_day: 12, days_observed: 1, median_spread_pct: null, median_net_margin_pct: null, mean_instant_buys_per_hour: null, mean_instant_sells_per_hour: null, mean_buy_outbids_per_hour: null, mean_sell_undercuts_per_hour: null, positive_margin_share: null, is_sparse: true}
+        - {product_id: C, day_group: MON, hour_of_day: 12, days_observed: 1, median_spread_pct: null, median_net_margin_pct: null, mean_instant_buys_per_hour: null, mean_instant_sells_per_hour: null, mean_buy_outbids_per_hour: null, mean_sell_undercuts_per_hour: null, positive_margin_share: null, is_sparse: true}
 
   - name: patterns_bucket_utc_hours_within_the_window
     description: >
@@ -42,11 +42,11 @@ unit_tests:
           - {product_id: B, hour_start: "2026-09-29 00:00:00", dt: "2026-09-29"}
     expect:
       rows:
-        - {product_id: B, day_group: ALL, hour_of_day: 0, days_observed: 3, hours_observed: 3, is_sparse: false, window_end: "2026-09-28"}
-        - {product_id: B, day_group: TUE, hour_of_day: 0, days_observed: 2, hours_observed: 2, is_sparse: true, window_end: "2026-09-28"}
-        - {product_id: B, day_group: MON, hour_of_day: 0, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
-        - {product_id: B, day_group: ALL, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
-        - {product_id: B, day_group: SUN, hour_of_day: 23, days_observed: 1, hours_observed: 1, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: ALL, hour_of_day: 0, days_observed: 3, is_sparse: false, window_end: "2026-09-28"}
+        - {product_id: B, day_group: TUE, hour_of_day: 0, days_observed: 2, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: MON, hour_of_day: 0, days_observed: 1, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: ALL, hour_of_day: 23, days_observed: 1, is_sparse: true, window_end: "2026-09-28"}
+        - {product_id: B, day_group: SUN, hour_of_day: 23, days_observed: 1, is_sparse: true, window_end: "2026-09-28"}
 
   - name: patterns_local_relabels_across_the_week_end
     description: >

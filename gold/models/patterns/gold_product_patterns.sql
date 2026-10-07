@@ -40,7 +40,6 @@ SELECT
   day_group,
   hour_of_day,
   COUNT(DISTINCT observed_on) AS days_observed,
-  COUNT(*) AS hours_observed,
   ANY_VALUE(median_spread_pct) AS median_spread_pct,
   ANY_VALUE(median_net_margin_pct) AS median_net_margin_pct,
   AVG(instant_buys_per_hour_estimate) AS mean_instant_buys_per_hour,
