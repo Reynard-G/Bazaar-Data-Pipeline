@@ -3,7 +3,7 @@
   "title": "Bazaar: Product",
   "description": "Dashboard B (design doc 3.4.1), preview from the 4.3 candles. Reads gold only, through the bazaar-bigquery data source.",
   "tags": ["bazaar", "gold"],
-  "timezone": "utc",
+  "timezone": "browser",
   "editable": true,
   "graphTooltip": 1,
   "schemaVersion": 39,
@@ -40,30 +40,6 @@
           {"text": "1m", "value": "1m", "selected": false},
           {"text": "1h", "value": "1h", "selected": true},
           {"text": "1d", "value": "1d", "selected": false}
-        ],
-        "multi": false,
-        "includeAll": false
-      },
-      {
-        "name": "time_zone",
-        "label": "Time zone",
-        "type": "custom",
-        "query": "UTC,America/Los_Angeles,America/Denver,America/Chicago,America/New_York,America/Sao_Paulo,Europe/London,Europe/Berlin,Europe/Moscow,Asia/Dubai,Asia/Singapore,Asia/Tokyo,Australia/Sydney",
-        "current": {"text": "UTC", "value": "UTC"},
-        "options": [
-          {"text": "UTC", "value": "UTC", "selected": true},
-          {"text": "America/Los_Angeles", "value": "America/Los_Angeles", "selected": false},
-          {"text": "America/Denver", "value": "America/Denver", "selected": false},
-          {"text": "America/Chicago", "value": "America/Chicago", "selected": false},
-          {"text": "America/New_York", "value": "America/New_York", "selected": false},
-          {"text": "America/Sao_Paulo", "value": "America/Sao_Paulo", "selected": false},
-          {"text": "Europe/London", "value": "Europe/London", "selected": false},
-          {"text": "Europe/Berlin", "value": "Europe/Berlin", "selected": false},
-          {"text": "Europe/Moscow", "value": "Europe/Moscow", "selected": false},
-          {"text": "Asia/Dubai", "value": "Asia/Dubai", "selected": false},
-          {"text": "Asia/Singapore", "value": "Asia/Singapore", "selected": false},
-          {"text": "Asia/Tokyo", "value": "Asia/Tokyo", "selected": false},
-          {"text": "Australia/Sydney", "value": "Australia/Sydney", "selected": false}
         ],
         "multi": false,
         "includeAll": false
@@ -120,7 +96,7 @@
       "gridPos": {"x": 4, "y": 0, "w": 20, "h": 4},
       "options": {
         "mode": "markdown",
-        "content": "Top of book per 20-second snapshot, in UTC. An empty side is a gap, never 0. **Volume** comes from the change in Hypixel's weekly totals: green is exact; orange is a lower bound, where a roll-off window or a collection gap of 30 minutes or more overlaps the bucket, so at least that much traded. Hourly and daily buckets always contain a roll-off window, so their volume is always a lower bound."
+        "content": "Top of book per 20-second snapshot. Times show in the dashboard's time zone, your browser's unless changed under the time picker's *Change time settings*, which moves the heatmaps too; buckets and gold days are UTC hours and days. An empty side is a gap, never 0. **Volume** comes from the change in Hypixel's weekly totals: green is exact; orange is a lower bound, where a roll-off window or a collection gap of 30 minutes or more overlaps the bucket, so at least that much traded. Hourly and daily buckets always contain a roll-off window, so their volume is always a lower bound."
       }
     },
     {
@@ -354,8 +330,8 @@
     {
       "id": 13,
       "type": "table",
-      "title": "Median spread at the hourly close, by hour and weekday (${time_zone}, 28 days to ${patterns_through})",
-      "description": "Over the 28 days to the date in the title, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "title": "Median spread at the hourly close, by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
+      "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
       "gridPos": {"x": 0, "y": 45, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -365,7 +341,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, median_spread_pct) AS median_spread_pct\nFROM `gold.gold_product_patterns_local`('${time_zone}')\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, median_spread_pct) AS median_spread_pct\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
         }
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "median_spread_pct", "emptyValue": "null"}}],
@@ -378,8 +354,8 @@
     {
       "id": 14,
       "type": "table",
-      "title": "Instant buys per hour, mean by hour and weekday (${time_zone}, 28 days to ${patterns_through})",
-      "description": "Over the 28 days to the date in the title, relabelled from UTC at the zone's offset today. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
+      "title": "Instant buys per hour, mean by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
+      "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
       "gridPos": {"x": 0, "y": 54, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -389,7 +365,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, mean_instant_buys_per_hour) AS mean_instant_buys_per_hour\nFROM `gold.gold_product_patterns_local`('${time_zone}')\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, mean_instant_buys_per_hour) AS mean_instant_buys_per_hour\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
         }
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "mean_instant_buys_per_hour", "emptyValue": "null"}}],
