@@ -6,16 +6,14 @@ the orders resting in it: buy_summary lists the sell offers an instant buy fills
 sell_summary the buy orders an instant sell fills.
 """
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 import pytest
 
-from tests.builders import entry, write_bronze, write_election
+from tests.builders import collect, count, entry, write_bronze, write_election
 
-from silver.bronze import read_staged, stage_bronze
+from silver.bronze import stage_bronze
 from silver.election import read_election
-from silver.depth import encode_depth
-from silver.quotes import encode_quotes
 
 PAYLOAD = {
     "success": True,
@@ -43,19 +41,12 @@ PAYLOAD = {
 }
 
 
-@pytest.fixture(scope="module")
-def staged(spark, tmp_path_factory):
-    root = tmp_path_factory.mktemp("contracts")
-    bronze = root / "bronze"
+@pytest.fixture
+def quotes(con, tmp_path):
+    bronze = tmp_path / "bronze"
     bronze.mkdir()
     write_bronze(bronze, PAYLOAD)
-    stage_bronze(spark, str(bronze), str(root / "staging"))
-    return read_staged(spark, str(root / "staging")).snapshots
-
-
-@pytest.fixture(scope="module")
-def quotes(staged):
-    return {row.product_id: row for row in encode_quotes(staged).collect()}
+    return {row.product_id: row for row in collect(stage_bronze(con, str(bronze)).quotes)}
 
 
 def test_buy_summary_holds_the_sell_offers_and_sell_summary_the_buy_orders(quotes):
@@ -63,12 +54,6 @@ def test_buy_summary_holds_the_sell_offers_and_sell_summary_the_buy_orders(quote
 
     assert (diamond.best_sell_price, diamond.best_sell_amount, diamond.best_sell_orders) == (1402.0, 128, 1)
     assert (diamond.best_buy_price, diamond.best_buy_amount, diamond.best_buy_orders) == (1310.5, 512, 3)
-
-
-def test_depth_labels_each_summary_by_the_side_it_holds(staged):
-    tops = encode_depth(staged).filter("product_id = 'ENCHANTED_DIAMOND' AND depth_level = 0")
-
-    assert {row.side: row.price_per_unit for row in tops.collect()} == {"SELL": 1402.0, "BUY": 1310.5}
 
 
 def test_the_spread_comes_from_the_summaries_not_quick_status(quotes):
@@ -141,11 +126,10 @@ TITANIUM = [
 ]
 
 
-@pytest.fixture(scope="module")
-def traded(spark, tmp_path_factory):
+@pytest.fixture
+def traded(con, tmp_path):
     """Quotes per product, oldest snapshot first."""
-    root = tmp_path_factory.mktemp("traded")
-    bronze = root / "bronze"
+    bronze = tmp_path / "bronze"
     bronze.mkdir()
     for index, last_updated in enumerate(TRADED_MS):
         write_bronze(bronze, {
@@ -153,8 +137,7 @@ def traded(spark, tmp_path_factory):
             "lastUpdated": last_updated,
             "products": {"ENCHANTED_SUGAR_CANE": SUGAR_CANE[index], "TITANIUM_ORE": TITANIUM[index]},
         })
-    stage_bronze(spark, str(bronze), str(root / "staging"))
-    rows = encode_quotes(read_staged(spark, str(root / "staging")).snapshots).collect()
+    rows = collect(stage_bronze(con, str(bronze)).quotes)
     by_product = {}
     for row in sorted(rows, key=lambda r: r.source_timestamp):
         by_product.setdefault(row.product_id, []).append(row)
@@ -227,13 +210,13 @@ STORED_ELECTION = {
 }
 
 
-def test_a_stored_election_payload_yields_the_perks_in_force_by_role(spark, tmp_path):
+def test_a_stored_election_payload_yields_the_perks_in_force_by_role(con, tmp_path):
     # A declared schema turns a wrong path into nulls rather than an error, so the paths are
     # pinned against what Hypixel actually served, not against a builder that shares them.
     write_election(tmp_path / "election" / "hr=21", STORED_ELECTION)
 
-    read = read_election(spark, str(tmp_path / "election"))
-    rows = read.perks.collect()
+    read = read_election(con, str(tmp_path / "election"))
+    rows = collect(read.perks)
 
     assert sorted((r.role, r.candidate_key, r.candidate_name, r.perk_name) for r in rows) == [
         ("MAYOR", "economist", "Diaz", "Long Term Investment"),
@@ -241,6 +224,6 @@ def test_a_stored_election_payload_yields_the_perks_in_force_by_role(spark, tmp_
         ("MINISTER", "mining", "Cole", "Mining Fiesta"),
     ]
     assert {(r.source_timestamp, r.election_year) for r in rows} == {
-        (datetime(2026, 9, 28, 21, 8, 10, 394000), 515)
+        (datetime(2026, 9, 28, 21, 8, 10, 394000, tzinfo=timezone.utc), 515)
     }
-    assert read.rejects.count() == 0
+    assert count(read.rejects) == 0

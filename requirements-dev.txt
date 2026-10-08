@@ -1,3 +1,5 @@
 -r collector/requirements.txt
+-r silver/requirements.txt
 pytest>=8.0.0
-pyspark==3.5.9
+# DuckDB needs it to hand timezone-aware timestamps to Python, which only the tests do.
+pytz

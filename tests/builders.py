@@ -1,26 +1,40 @@
-"""Frame builders shared by the silver transform tests.
+"""Relation builders shared by the silver transform tests.
 
-Frame inputs are naive datetimes: conftest pins both the JVM and Python to UTC, so these are
-UTC wall times and survive a Spark round trip unchanged. Instants handed to the pipeline
-itself, such as a batch's logical timestamp, are timezone-aware, because timestamp_literal
-refuses naive ones.
+Instants are timezone-aware UTC. The test session runs off UTC (conftest), so a naive value
+would be read as the session's wall time and land hours away from the instant meant.
 """
 
 import gzip
+import itertools
 import json
-from datetime import datetime
+from collections import namedtuple
+from datetime import datetime, timezone
 
-from silver.bronze import QUICK_STATUS
+from silver.bronze import LEVELS, QUICK_STATUS
 
-HOUR = datetime(2026, 9, 18, 10, 0, 0)
-HOUR_END = datetime(2026, 9, 18, 11, 0, 0)
+HOUR = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
+HOUR_END = datetime(2026, 9, 18, 11, 0, 0, tzinfo=timezone.utc)
 
-SNAPSHOT_SCHEMA = (
-    "source_timestamp timestamp, product_id string, "
-    "sell_offers array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
-    "buy_orders array<struct<pricePerUnit:double,amount:bigint,orders:int>>, "
-    f"quick_status {QUICK_STATUS}"
-)
+_table_numbers = itertools.count()
+
+
+def collect(relation) -> list:
+    """Every row as an object with one attribute per column, as the tests read them."""
+    row = namedtuple("Row", relation.columns)
+    return [row(*values) for values in relation.fetchall()]
+
+
+def count(relation) -> int:
+    return relation.aggregate("count(*)").fetchone()[0]
+
+
+def _table(con, columns: str, rows: list) -> object:
+    name = f"built_{next(_table_numbers)}"
+    con.execute(f"CREATE TEMP TABLE {name} ({columns})")
+    if rows:
+        placeholders = ", ".join("?" for _ in rows[0])
+        con.executemany(f"INSERT INTO {name} VALUES ({placeholders})", rows)
+    return con.table(name)
 
 
 def quick(buy: tuple = (0, 0, 0), sell: tuple = (0, 0, 0)) -> dict:
@@ -41,19 +55,36 @@ def at(second: int) -> datetime:
 
 
 def t(hour: int, minute: int, second: int) -> datetime:
-    return datetime(2026, 9, 18, hour, minute, second)
+    return datetime(2026, 9, 18, hour, minute, second, tzinfo=timezone.utc)
 
 
 def level(price: float, amount: int = 10, orders: int = 1) -> tuple:
     return (price, amount, orders)
 
 
-def snapshots(spark, rows):
-    """rows: (source_timestamp, product_id, sell_offers, buy_orders), as staging yields them,
-    optionally followed by a quick_status from quick(). A row without one has none."""
-    return spark.createDataFrame(
-        [row if len(row) == 5 else (*row, None) for row in rows], SNAPSHOT_SCHEMA
+def _book(levels: list | None) -> list[dict] | None:
+    if levels is None:
+        return None
+    return [{"pricePerUnit": price, "amount": amount, "orders": orders} for price, amount, orders in levels]
+
+
+def snapshots(con, rows):
+    """rows: (source_timestamp, product_id, sell_offers, buy_orders), as staging names the
+    sides, optionally followed by a quick_status from quick(). A row without one has none."""
+    return _table(
+        con,
+        "source_timestamp TIMESTAMPTZ, product_id VARCHAR, "
+        f"sell_offers {LEVELS}, buy_orders {LEVELS}, quick_status {QUICK_STATUS}",
+        [
+            (moment, product, _book(sell), _book(buy), status[0] if status else None)
+            for moment, product, sell, buy, *status in rows
+        ],
     )
+
+
+def documents(con, rows):
+    """rows: (source_timestamp, product_count), the grain stage_bronze yields per snapshot."""
+    return _table(con, "source_timestamp TIMESTAMPTZ, product_count BIGINT", rows)
 
 
 def entry(price: float, amount: int = 10, orders: int = 1) -> dict:
@@ -86,14 +117,6 @@ def write_bronze(directory, doc: dict) -> None:
 
 def write_items(directory, items: list[dict], last_updated_ms: int) -> None:
     write_bronze(directory, {"success": True, "lastUpdated": last_updated_ms, "items": items})
-
-
-DOCUMENT_SCHEMA = "source_timestamp timestamp, product_count int"
-
-
-def documents(spark, rows):
-    """rows: (source_timestamp, product_count), the grain read_staged yields per snapshot."""
-    return spark.createDataFrame(rows, DOCUMENT_SCHEMA)
 
 
 # The office holders of 2026-09-28, from the stored payload: mayor (key, name, perks) and

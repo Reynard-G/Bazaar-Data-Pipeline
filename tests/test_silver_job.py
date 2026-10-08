@@ -8,6 +8,7 @@ from tests.builders import (
     COLE,
     DIAZ,
     bazaar_payload,
+    collect,
     election_payload,
     entry,
     write_bronze,
@@ -15,7 +16,7 @@ from tests.builders import (
     write_items,
 )
 
-from silver.job import TABLES, _day_of, build_silver, completion_record, plan_run
+from silver.job import TABLES, build_silver, completion_record, connect, plan_run, read_partition
 
 BASE = datetime(2026, 9, 18, 10, 0, 0, tzinfo=timezone.utc)
 BASE_MS = int(BASE.timestamp() * 1000)
@@ -40,32 +41,37 @@ def a_day_of_bronze(root):
     return str(bronze), str(items), str(election)
 
 
-def contents(spark, output_root) -> dict:
+def table(con, output_root, name):
+    return con.sql(f"SELECT * FROM read_parquet('{output_root}/{name}/**/*.parquet', hive_partitioning = true)")
+
+
+def contents(con, output_root) -> dict:
     """Every row of every table, ordered, so equality compares content and not just counts."""
-    return {
-        table: sorted(str(row) for row in spark.read.parquet(f"{output_root}/{table}").collect())
-        for table in TABLES
-    }
+    return {name: sorted(str(row) for row in collect(table(con, output_root, name))) for name in TABLES}
 
 
-def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
+def files(output_root) -> dict:
+    return {str(path.relative_to(output_root)): path.read_bytes() for path in Path(output_root).rglob("*.parquet")}
+
+
+def test_running_the_job_twice_reproduces_the_day_exactly(con, tmp_path):
     """The Phase 3 exit criterion, end to end.
 
     Reprocessing must reproduce a day exactly, not merely produce the same row count. Any
     dependence on the wall clock, on batch composition or on non-deterministic ordering
-    shows up here.
+    shows up here, down to the bytes of each file.
     """
     bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    first_counts = build_silver(spark, bronze, items, election, output, day=DAY)
-    first_contents = contents(spark, output)
+    first_counts = build_silver(con, bronze, items, election, output, day=DAY)
+    first_contents, first_files = contents(con, output), files(output)
 
-    second_counts = build_silver(spark, bronze, items, election, output, day=DAY)
-    second_contents = contents(spark, output)
+    second_counts = build_silver(con, bronze, items, election, output, day=DAY)
 
     assert first_counts == second_counts
-    assert first_contents == second_contents
+    assert contents(con, output) == first_contents
+    assert files(output) == first_files
     assert set(first_counts) == set(TABLES)
     assert all(count > 0 for count in first_counts.values()), first_counts
     # The malformed object is carried, not dropped, and does not stop the other tables.
@@ -75,27 +81,27 @@ def test_running_the_job_twice_reproduces_the_day_exactly(spark, tmp_path):
 def test_the_cli_derives_paths_and_the_day_from_the_date():
     # The day comes from the requested date, never the clock, so a rerun of an old day
     # stamps the same batch_date it stamped the first time.
-    plan = plan_run(["--date", "2026-09-19", "--lake", "gs://bucket"])
+    plan = plan_run(["--date", "2026-09-19", "--lake", "/lake"])
 
-    assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
-    assert plan.items_path == "gs://bucket/bronze/items"
-    assert plan.election_path == "gs://bucket/bronze/election/dt=2026-09-19"
-    assert plan.output_root == "gs://bucket/silver"
+    assert plan.bronze_path == "/lake/bronze/bazaar/dt=2026-09-19"
+    assert plan.items_path == "/lake/bronze/items"
+    assert plan.election_path == "/lake/bronze/election/dt=2026-09-19"
+    assert plan.output_root == "/lake/silver"
     assert plan.day == date(2026, 9, 19)
 
 
 def test_the_date_defaults_to_yesterday_so_a_daily_trigger_builds_a_complete_day():
     # A scheduled run fires early on day N+1 and must build day N. Defaulting to today
     # would build a day still in progress and then never revisit it.
-    plan = plan_run(["--lake", "gs://bucket"], today=date(2026, 9, 20))
+    plan = plan_run(["--lake", "/lake"], today=date(2026, 9, 20))
 
-    assert plan.bronze_path == "gs://bucket/bronze/bazaar/dt=2026-09-19"
+    assert plan.bronze_path == "/lake/bronze/bazaar/dt=2026-09-19"
     assert plan.day == date(2026, 9, 19)
 
 
 def test_the_completion_record_carries_the_counts_and_the_measured_memory():
     # The line the rejects alert matches on, now also the exact memory peak: Cloud Run's own
-    # metric samples once a minute and misses this job's two-minute peak.
+    # metric samples once a minute and misses a peak shorter than that.
     record = completion_record(
         date(2026, 9, 19), 528.24, {"quotes": 9378993, "rejects": 0},
         {"memory_peak_gib": 13.6, "shmem_at_peak_gib": 4.0},
@@ -111,6 +117,16 @@ def test_the_completion_record_carries_the_counts_and_the_measured_memory():
         "memory_peak_gib": 13.6,
         "shmem_at_peak_gib": 4.0,
     }
+
+
+def test_the_thread_count_follows_the_deployed_task_size(monkeypatch):
+    # The container sees the host's cores, not the vCPUs it was given. Set from the job's
+    # environment, the count changes with --cpu at deploy time and never disagrees with it.
+    monkeypatch.setenv("DUCKDB_THREADS", "3")
+
+    connection = connect()
+
+    assert connection.execute("SELECT current_setting('threads')").fetchone()[0] == 3
 
 
 def a_second_day_of_bronze(root):
@@ -134,7 +150,7 @@ def a_second_day_of_bronze(root):
     return str(bronze), str(items), str(election)
 
 
-def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_path):
+def test_counts_describe_the_day_built_not_every_day_in_the_table(con, tmp_path):
     """Row counts are read back from the written partitions, so they must be filtered.
 
     Reading a partitioned table whole would report the running total of every day ever
@@ -142,56 +158,52 @@ def test_counts_describe_the_day_built_not_every_day_in_the_table(spark, tmp_pat
     """
     output = str(tmp_path / "silver")
     first_bronze, items, first_election = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, first_election, output, day=date(2026, 9, 18))
+    build_silver(con, first_bronze, items, first_election, output, day=date(2026, 9, 18))
 
     second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
+    counts = build_silver(con, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
-    second_day = spark.read.parquet(f"{output}/quotes").filter("dt = '2026-09-19'")
-    assert counts["quotes"] == second_day.count()
+    every_quote = collect(table(con, output, "quotes"))
+    assert counts["quotes"] == len([row for row in every_quote if str(row.dt) == "2026-09-19"])
     assert counts["snapshots"] == 2
     # Both days are still on disk; only the reported numbers are scoped to this run.
-    assert spark.read.parquet(f"{output}/quotes").count() > counts["quotes"]
+    assert len(every_quote) > counts["quotes"]
 
 
-def test_a_partition_is_read_back_with_its_own_columns_not_an_older_ones(spark, tmp_path):
+def test_a_partition_is_read_back_with_its_own_columns_not_an_older_ones(con, tmp_path):
     """Adding a column must not be blocked by partitions written before it existed.
 
-    Reading the table root makes Spark infer one schema for every partition, so a column
-    added today resolves against a file from last week and the build fails outright. The
-    partition just written is read directly instead.
+    A reader that unifies one schema across every partition resolves a column added today
+    against a file from last week. The partition just written is read directly instead.
     """
-    table = str(tmp_path / "t")
-    spark.createDataFrame([("2026-09-17", 1)], "dt string, before int").write.partitionBy(
-        "dt"
-    ).parquet(table)
-    spark.createDataFrame([("2026-09-18", 1, 2)], "dt string, before int, added int").write.mode(
-        "append"
-    ).partitionBy("dt").parquet(table)
+    for day, query in (
+        ("2026-09-17", "SELECT 1 AS before"),
+        ("2026-09-18", "SELECT 1 AS before, 2 AS added"),
+    ):
+        (tmp_path / "t" / f"dt={day}").mkdir(parents=True)
+        con.execute(f"COPY ({query}) TO '{tmp_path}/t/dt={day}/part-0.parquet' (FORMAT parquet)")
 
-    frame = _day_of(spark, table, date(2026, 9, 18))
+    partition = read_partition(con, str(tmp_path / "t"), date(2026, 9, 18))
 
-    assert "added" in frame.columns
-    assert [r.added for r in frame.collect()] == [2]
+    assert "added" in partition.columns
+    assert [r.added for r in collect(partition)] == [2]
 
 
-def test_the_staged_parse_is_removed_once_the_day_is_built(spark, tmp_path):
-    """Staging is a means, not a layer.
+def test_the_build_leaves_nothing_in_the_lake_but_the_silver_tables(con, tmp_path):
+    """Intermediate work stays in the engine, never in the lake.
 
-    It holds a columnar copy of a whole day of bronze, which is on the order of a gigabyte,
-    so leaving it behind would roughly double what the lake stores to save time the next
-    run does not spend.
+    Spark staged a columnar copy of a whole day of bronze, on the order of a gigabyte, next
+    to the tables. Left behind, a copy like that roughly doubles what the lake stores.
     """
     bronze, items, election = a_day_of_bronze(tmp_path)
     output = tmp_path / "silver"
 
-    counts = build_silver(spark, bronze, items, election, str(output), day=DAY)
+    build_silver(con, bronze, items, election, str(output), day=DAY)
 
-    assert counts["rejects"] == 1
-    assert not (output / "_staging" / f"dt={DAY}").exists()
+    assert sorted(path.name for path in output.iterdir()) == sorted(TABLES)
 
 
-def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
+def test_rejects_from_an_earlier_day_survive_a_later_build(con, tmp_path):
     """The table whose purpose is to lose nothing has to retain across days.
 
     Written whole, every daily run replaced it with that day's rejects, and a day with
@@ -200,13 +212,13 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(spark, tmp_path):
     """
     output = str(tmp_path / "silver")
     first_bronze, items, first_election = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
+    build_silver(con, first_bronze, items, first_election, output, day=DAY)
 
     second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
-    counts = build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
+    counts = build_silver(con, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
     assert counts["rejects"] == 0
-    kept = spark.read.parquet(f"{output}/rejects").collect()
+    kept = collect(table(con, output, "rejects"))
     assert [(str(row.dt), row.object_key.rsplit("/", 1)[-1]) for row in kept] == [
         ("2026-09-18", "1789740000000.json.gz")
     ]
@@ -227,22 +239,20 @@ def a_clean_day_of_bronze(root):
     return str(bronze), str(items), str(election)
 
 
-def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(spark, tmp_path):
-    """Dynamic partition overwrite writes no directory for a frame with no rows.
+def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(con, tmp_path):
+    """No rows means no partition is written for the day.
 
     The exceptions count read that day's partition back directly, so a clean day failed
     after every table had already been written, the same trap the rejects count avoids.
     """
     bronze, items, election = a_clean_day_of_bronze(tmp_path)
 
-    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
+    counts = build_silver(con, bronze, items, election, str(tmp_path / "silver"), day=DAY)
 
     assert counts["exceptions"] == 0
 
 
-def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_exception(
-    spark, tmp_path
-):
+def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_exception(con, tmp_path):
     """Half the market is permanently absent from the items catalogue.
 
     Raising each such product as an exception wrote 1,171 identical rows every day for a
@@ -252,20 +262,20 @@ def test_an_uncatalogued_product_is_kept_in_the_dimension_not_raised_as_an_excep
     bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    build_silver(spark, bronze, items, election, output, day=DAY)
+    build_silver(con, bronze, items, election, output, day=DAY)
 
-    exceptions = _day_of(spark, f"{output}/exceptions", DAY).collect()
+    exceptions = collect(read_partition(con, f"{output}/exceptions", DAY))
     assert {(row.product_id, row.exception_type) for row in exceptions} == {
         ("SHARD_KUUDRA", "ZERO_VOLUME")
     }
-    dimension = _day_of(spark, f"{output}/dim_products", DAY).collect()
+    dimension = collect(read_partition(con, f"{output}/dim_products", DAY))
     assert {row.product_id: row.is_bazaar_native for row in dimension} == {
         "DIAMOND": False,
         "SHARD_KUUDRA": True,
     }
 
 
-def test_snapshots_and_exceptions_carry_the_day_built_as_batch_date(spark, tmp_path):
+def test_snapshots_and_exceptions_carry_the_day_built_as_batch_date(con, tmp_path):
     """The day a batch built, stored in the rows as well as in each partition's name.
 
     It was a midnight timestamp named ingested_at and detected_at, which read as an event
@@ -275,14 +285,14 @@ def test_snapshots_and_exceptions_carry_the_day_built_as_batch_date(spark, tmp_p
     bronze, items, election = a_day_of_bronze(tmp_path)
     output = str(tmp_path / "silver")
 
-    build_silver(spark, bronze, items, election, output, day=DAY)
+    build_silver(con, bronze, items, election, output, day=DAY)
 
-    for table in ("snapshots", "exceptions", "election"):
-        rows = _day_of(spark, f"{output}/{table}", DAY).collect()
-        assert rows and {row.batch_date for row in rows} == {DAY}, table
+    for name in ("snapshots", "exceptions", "election"):
+        rows = collect(read_partition(con, f"{output}/{name}", DAY))
+        assert rows and {row.batch_date for row in rows} == {DAY}, name
 
 
-def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path):
+def test_rebuilding_a_past_day_keeps_products_first_traded_later(con, tmp_path):
     """The dimension was replaced whole from one day's traded products.
 
     Rebuilding a past day therefore narrowed the whole dimension to the products that
@@ -291,17 +301,16 @@ def test_rebuilding_a_past_day_keeps_products_first_traded_later(spark, tmp_path
     """
     output = str(tmp_path / "silver")
     first_bronze, items, first_election = a_day_of_bronze(tmp_path)
-    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
+    build_silver(con, first_bronze, items, first_election, output, day=DAY)
     second_bronze, _, second_election = a_second_day_of_bronze(tmp_path)
-    build_silver(spark, second_bronze, items, second_election, output, day=date(2026, 9, 19))
+    build_silver(con, second_bronze, items, second_election, output, day=date(2026, 9, 19))
 
-    build_silver(spark, first_bronze, items, first_election, output, day=DAY)
+    build_silver(con, first_bronze, items, first_election, output, day=DAY)
 
-    dimension = spark.read.parquet(f"{output}/dim_products")
-    assert "ENCHANTED_DIAMOND" in {row.product_id for row in dimension.collect()}
+    assert "ENCHANTED_DIAMOND" in {row.product_id for row in collect(table(con, output, "dim_products"))}
 
 
-def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(spark, tmp_path):
+def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(con, tmp_path):
     """The catalogue keeps growing, so an unbounded read of it is not replayable.
 
     read_items took every version ever fetched, so rebuilding a past day attached
@@ -310,48 +319,48 @@ def test_a_rebuild_reproduces_the_dimension_the_day_first_produced(spark, tmp_pa
     """
     output = str(tmp_path / "silver")
     bronze, items, election = a_day_of_bronze(tmp_path)
-    build_silver(spark, bronze, items, election, output, day=DAY)
-    original = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
+    build_silver(con, bronze, items, election, output, day=DAY)
+    original = sorted(str(row) for row in collect(read_partition(con, f"{output}/dim_products", DAY)))
 
     # The catalogue gains a version two days after the day being rebuilt.
     write_items(tmp_path / "items", [
         {"id": "DIAMOND", "name": "Diamond", "tier": "UNCOMMON"}
     ], BASE_MS + 2 * 86_400_000)
-    build_silver(spark, bronze, items, election, output, day=DAY)
+    build_silver(con, bronze, items, election, output, day=DAY)
 
-    rebuilt = sorted(str(row) for row in _day_of(spark, f"{output}/dim_products", DAY).collect())
+    rebuilt = sorted(str(row) for row in collect(read_partition(con, f"{output}/dim_products", DAY)))
     assert rebuilt == original
 
 
-def test_a_day_before_the_election_was_collected_records_zero(spark, tmp_path):
+def test_a_day_before_the_election_was_collected_records_zero(con, tmp_path):
     """Every day before 2026-09-27 has no election directory at all, and reading a path
     that does not exist fails rather than returning nothing."""
     bronze, items, election = a_clean_day_of_bronze(tmp_path)
 
-    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
+    counts = build_silver(con, bronze, items, election, str(tmp_path / "silver"), day=DAY)
 
     assert counts["election"] == 0
 
 
-def test_election_payloads_across_hours_are_all_written_with_the_day_built(spark, tmp_path):
+def test_election_payloads_across_hours_are_all_written_with_the_day_built(con, tmp_path):
     bronze, items, election = a_day_of_bronze(tmp_path)
     write_election(Path(election) / "hr=11", election_payload(BASE_MS + 3_600_000, DIAZ, COLE))
     output = str(tmp_path / "silver")
 
-    counts = build_silver(spark, bronze, items, election, output, day=DAY)
+    counts = build_silver(con, bronze, items, election, output, day=DAY)
 
-    rows = _day_of(spark, f"{output}/election", DAY).collect()
+    rows = collect(read_partition(con, f"{output}/election", DAY))
     assert counts["election"] == 6
     assert len({row.source_timestamp for row in rows}) == 2
 
 
-def test_a_malformed_election_object_is_recorded_with_the_bazaar_rejects(spark, tmp_path):
+def test_a_malformed_election_object_is_recorded_with_the_bazaar_rejects(con, tmp_path):
     bronze, items, election = a_day_of_bronze(tmp_path)
     (Path(election) / "hr=10" / "1789726800000.json.gz").write_bytes(
         gzip.compress(b"{truncated", mtime=0)
     )
 
-    counts = build_silver(spark, bronze, items, election, str(tmp_path / "silver"), day=DAY)
+    counts = build_silver(con, bronze, items, election, str(tmp_path / "silver"), day=DAY)
 
     assert counts["rejects"] == 2
     assert counts["election"] == 3

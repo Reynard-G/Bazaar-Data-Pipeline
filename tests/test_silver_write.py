@@ -1,55 +1,87 @@
 """Partitioned Parquet output for the silver tables."""
 
-from tests.builders import level, snapshots, t
+from datetime import datetime, timezone
 
-from silver.depth import encode_depth
+from tests.builders import collect, level, snapshots, t
+
 from silver.quotes import encode_quotes
-from silver.write import write_depth, write_partitioned, write_quotes
+from silver.write import write_quotes
 
 
-def test_rewriting_one_hour_leaves_other_partitions_untouched(spark, tmp_path):
+def read_back(con, path):
+    return collect(con.sql(f"SELECT * FROM read_parquet('{path}/**/*.parquet', hive_partitioning = true)"))
+
+
+def test_rewriting_one_day_leaves_other_partitions_untouched(con, tmp_path):
     """Reprocessing replaces one partition, never the whole table.
 
-    A plain overwrite would delete every hour already written, so a single corrected hour
-    would silently destroy the rest of the day.
+    A plain overwrite would delete every day already written, so a single corrected day
+    would silently destroy the rest of the table.
     """
-    write_depth(encode_depth(snapshots(spark, [
+    next_day = datetime(2026, 9, 19, 10, 0, 0, tzinfo=timezone.utc)
+    write_quotes(encode_quotes(snapshots(con, [
         (t(10, 0, 0), "DIAMOND", [level(100.0)], []),
-        (t(11, 0, 0), "DIAMOND", [level(200.0)], []),
+        (next_day, "DIAMOND", [level(200.0)], []),
     ])), str(tmp_path))
 
-    write_depth(encode_depth(snapshots(spark, [
+    write_quotes(encode_quotes(snapshots(con, [
         (t(10, 0, 0), "DIAMOND", [level(111.0)], []),
     ])), str(tmp_path))
 
-    back = spark.read.parquet(str(tmp_path)).filter("side = 'SELL' AND depth_level = 0")
-    assert sorted((str(r.hr), r.price_per_unit) for r in back.collect()) == [
-        ("10", 111.0),
-        ("11", 200.0),
+    assert sorted((str(r.dt), r.best_sell_price) for r in read_back(con, tmp_path)) == [
+        ("2026-09-18", 111.0),
+        ("2026-09-19", 200.0),
     ]
 
 
-def test_quotes_are_partitioned_daily_not_hourly(spark, tmp_path):
+def test_quotes_are_partitioned_daily_not_hourly(con, tmp_path):
     # Quotes are one narrow row per product per snapshot. Hourly partitions would split a
     # day into 24 slices too small to be worth their own metadata.
-    write_quotes(encode_quotes(snapshots(spark, [
+    write_quotes(encode_quotes(snapshots(con, [
         (t(10, 0, 0), "DIAMOND", [level(100.0)], []),
         (t(23, 59, 40), "DIAMOND", [level(101.0)], []),
     ])), str(tmp_path))
 
-    back = spark.read.parquet(str(tmp_path))
+    rows = read_back(con, tmp_path)
 
-    assert "hr" not in back.columns
-    assert {str(r.dt) for r in back.collect()} == {"2026-09-18"}
-    assert sorted(r.best_sell_price for r in back.collect()) == [100.0, 101.0]
+    assert [path.name for path in tmp_path.iterdir()] == ["dt=2026-09-18"]
+    assert sorted(r.best_sell_price for r in rows) == [100.0, 101.0]
 
 
-def test_a_partition_is_written_as_one_file_not_one_per_shuffle_task(spark, tmp_path):
-    # Unioned frames carry their shuffle partitions into the write. Before this, the
-    # exceptions table wrote 361 files for 1,509 rows, about four rows each.
-    left = spark.createDataFrame([("A", "2026-09-18")], "product_id string, dt string").distinct()
-    right = spark.createDataFrame([("B", "2026-09-18")], "product_id string, dt string").distinct()
+def test_a_quote_is_partitioned_by_its_utc_day(con, tmp_path):
+    # 02:00 UTC on the 19th is the evening of the 18th in Chicago, where the session runs.
+    write_quotes(encode_quotes(snapshots(con, [
+        (datetime(2026, 9, 19, 2, 0, 0, tzinfo=timezone.utc), "DIAMOND", [level(100.0)], []),
+    ])), str(tmp_path))
 
-    write_partitioned(left.unionByName(right), str(tmp_path), ["dt"], sort_by=["product_id"])
+    assert [path.name for path in tmp_path.iterdir()] == ["dt=2026-09-19"]
 
-    assert len(list(tmp_path.glob("dt=*/*.parquet"))) == 1
+
+def test_a_rewritten_partition_is_one_file_even_where_an_earlier_writer_left_several(con, tmp_path):
+    # Spark wrote a partition as several part files. Replacing only one of them, or adding a
+    # file beside them, would double-count every row those files still hold.
+    write_quotes(encode_quotes(snapshots(con, [(t(10, 0, 0), "DIAMOND", [level(100.0)], [])])), str(tmp_path))
+    partition = tmp_path / "dt=2026-09-18"
+    (written,) = partition.glob("*.parquet")
+    for name in ("part-00000-a.c000.zstd.parquet", "part-00001-b.c000.zstd.parquet"):
+        (partition / name).write_bytes(written.read_bytes())
+
+    write_quotes(encode_quotes(snapshots(con, [(t(10, 0, 0), "DIAMOND", [level(111.0)], [])])), str(tmp_path))
+
+    assert len(list(partition.glob("*.parquet"))) == 1
+    assert [r.best_sell_price for r in read_back(con, tmp_path)] == [111.0]
+
+
+def test_rows_are_written_in_one_order_whatever_order_they_arrive_in(con, tmp_path):
+    # A rebuild must reproduce the file, not merely its rows, so the write sorts fully.
+    rows = [
+        (t(10, 0, 20), "EMERALD", [level(5.0)], []),
+        (t(10, 0, 0), "DIAMOND", [level(100.0)], []),
+        (t(10, 0, 0), "EMERALD", [level(4.0)], []),
+    ]
+    write_quotes(encode_quotes(snapshots(con, rows)), str(tmp_path / "first"))
+    write_quotes(encode_quotes(snapshots(con, list(reversed(rows)))), str(tmp_path / "second"))
+
+    first = (tmp_path / "first" / "dt=2026-09-18").glob("*.parquet")
+    second = (tmp_path / "second" / "dt=2026-09-18").glob("*.parquet")
+    assert [path.read_bytes() for path in first] == [path.read_bytes() for path in second]
