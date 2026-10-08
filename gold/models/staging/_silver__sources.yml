@@ -25,17 +25,6 @@ sources:
             data_tests: [not_null]
           - name: is_crossed
             data_tests: [not_null]
-      - name: depth
-        description: >
-          The order book, delta encoded: one row per (product_id, side, depth_level,
-          valid_from), partitioned by dt and hr. Read from Phase 4b.
-        columns:
-          - name: side
-            data_tests:
-              - not_null
-              - accepted_values:
-                  arguments:
-                    values: ['BUY', 'SELL']
       - name: snapshots
         description: One row per stored book.
         columns:
