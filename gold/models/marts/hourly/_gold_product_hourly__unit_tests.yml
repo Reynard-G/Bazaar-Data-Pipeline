@@ -138,12 +138,12 @@ unit_tests:
           - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
       - input: ref('int_traded_volume')
         rows:
-          - {product_id: COVERED, source_timestamp: "2026-09-28 12:10:00", interval_seconds: 300, instant_buys: 20, instant_buys_basis: exact, instant_sells: 10, instant_sells_basis: exact, dt: "2026-09-28"}
-          - {product_id: COVERED, source_timestamp: "2026-09-28 12:15:00", interval_seconds: 300, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
-          - {product_id: COVERED, source_timestamp: "2026-09-28 12:30:00", interval_seconds: 20, instant_buys: 99, instant_buys_basis: lower_bound, instant_sells: 99, instant_sells_basis: lower_bound, dt: "2026-09-28"}
-          - {product_id: SHORT, source_timestamp: "2026-09-28 12:10:00", interval_seconds: 300, instant_buys: 5, instant_buys_basis: exact, instant_sells: 5, instant_sells_basis: exact, dt: "2026-09-28"}
-          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:00", interval_seconds: 20, instant_buys: 7, instant_buys_basis: lower_bound, instant_sells: 7, instant_sells_basis: lower_bound, dt: "2026-09-28"}
-          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:20", interval_seconds: 20, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-28"}
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:10:00", interval_ms: 300000, instant_buys: 20, instant_buys_basis: exact, instant_sells: 10, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:15:00", interval_ms: 300000, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: COVERED, source_timestamp: "2026-09-28 12:30:00", interval_ms: 20000, instant_buys: 99, instant_buys_basis: lower_bound, instant_sells: 99, instant_sells_basis: lower_bound, dt: "2026-09-28"}
+          - {product_id: SHORT, source_timestamp: "2026-09-28 12:10:00", interval_ms: 300000, instant_buys: 5, instant_buys_basis: exact, instant_sells: 5, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:00", interval_ms: 20000, instant_buys: 7, instant_buys_basis: lower_bound, instant_sells: 7, instant_sells_basis: lower_bound, dt: "2026-09-28"}
+          - {product_id: WINDOWED, source_timestamp: "2026-09-28 12:20:20", interval_ms: 20000, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-28"}
       - input: ref('int_top_of_book_hourly')
         rows: []
       - input: ref('int_trading_regime')
@@ -161,6 +161,69 @@ unit_tests:
         - {product_id: COVERED, instant_buys_exact: 50, instant_buys_exact_seconds: 600, instant_buys_per_hour_estimate: 300, instant_sells_exact: 10, instant_sells_per_hour_estimate: 60}
         - {product_id: SHORT, instant_buys_exact: 5, instant_buys_exact_seconds: 300, instant_buys_per_hour_estimate: null, instant_sells_exact: 5, instant_sells_per_hour_estimate: null}
         - {product_id: WINDOWED, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_buys_per_hour_estimate: null, instant_sells_exact: null, instant_sells_per_hour_estimate: null}
+
+  - name: hourly_volume_estimate_counts_exact_seconds_exactly
+    description: >
+      EDGE's exact intervals are fifteen of 19.999 s then fifteen of 20.001 s: exactly
+      volume_estimate_min_seconds, so the estimate is shown. Float seconds summed in that
+      order fall just short of 600 and would hide it in some builds and not others.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: EDGE, bucket_start: "2026-09-28 12:00:00", best_buy_close: 1000, best_sell_close: 1100, best_sell_high: 1100, best_sell_low: 1100, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:59:40", quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows:
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:00:19.999", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:00:39.998", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:00:59.997", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:01:19.996", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:01:39.995", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:01:59.994", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:02:19.993", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:02:39.992", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:02:59.991", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:03:19.990", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:03:39.989", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:03:59.988", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:04:19.987", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:04:39.986", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:04:59.985", interval_ms: 19999, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:05:19.986", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:05:39.987", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:05:59.988", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:06:19.989", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:06:39.990", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:06:59.991", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:07:19.992", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:07:39.993", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:07:59.994", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:08:19.995", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:08:39.996", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:08:59.997", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:09:19.998", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:09:39.999", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+          - {product_id: EDGE, source_timestamp: "2026-09-28 12:10:00.000", interval_ms: 20001, instant_buys: 1, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, dt: "2026-09-28"}
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
+    expect:
+      rows:
+        - {product_id: EDGE, instant_buys_exact: 30, instant_buys_exact_seconds: 600, instant_buys_per_hour_estimate: 180}
 
   - name: hourly_competition_rates_and_demand_score
     description: >

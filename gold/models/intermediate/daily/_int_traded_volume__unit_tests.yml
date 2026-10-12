@@ -36,20 +36,20 @@ unit_tests:
         rows: []
     expect:
       rows:
-        - {source_timestamp: "2026-09-21 12:00:01.039", product_id: ENCHANTED_SUGAR_CANE, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 12:00:21.016", product_id: ENCHANTED_SUGAR_CANE, interval_seconds: 19.977, instant_buys: 19, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
-        - {source_timestamp: "2026-09-21 12:00:00", product_id: FALLING, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 12:00:20", product_id: FALLING, interval_seconds: 20, instant_buys: null, instant_buys_basis: unknown, instant_sells: 20, instant_sells_basis: exact}
-        - {source_timestamp: "2026-09-21 12:13:40", product_id: WINDOWED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 12:14:00", product_id: WINDOWED, interval_seconds: 20, instant_buys: 10, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
-        - {source_timestamp: "2026-09-21 12:20:00", product_id: WINDOWED, interval_seconds: 360, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
-        - {source_timestamp: "2026-09-21 12:20:20", product_id: WINDOWED, interval_seconds: 20, instant_buys: 2, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
-        - {source_timestamp: "2026-09-21 13:00:00", product_id: GAPPED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, interval_seconds: 7200, instant_buys: 50, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
-        - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, interval_seconds: 40, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
-        - {source_timestamp: "2026-09-21 17:00:00", product_id: HALF_HOUR, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
-        - {source_timestamp: "2026-09-21 17:30:00", product_id: HALF_HOUR, interval_seconds: 1800, instant_buys: 20, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 12:00:01.039", product_id: ENCHANTED_SUGAR_CANE, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:00:21.016", product_id: ENCHANTED_SUGAR_CANE, interval_ms: 19977, instant_buys: 19, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: FALLING, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: FALLING, interval_ms: 20000, instant_buys: null, instant_buys_basis: unknown, instant_sells: 20, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 12:13:40", product_id: WINDOWED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 12:14:00", product_id: WINDOWED, interval_ms: 20000, instant_buys: 10, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 12:20:00", product_id: WINDOWED, interval_ms: 360000, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 12:20:20", product_id: WINDOWED, interval_ms: 20000, instant_buys: 2, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 13:00:00", product_id: GAPPED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 15:00:00", product_id: GAPPED, interval_ms: 7200000, instant_buys: 50, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
+        - {source_timestamp: "2026-09-21 16:00:00", product_id: MISSED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 16:00:40", product_id: MISSED, interval_ms: 40000, instant_buys: 30, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact}
+        - {source_timestamp: "2026-09-21 17:00:00", product_id: HALF_HOUR, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown}
+        - {source_timestamp: "2026-09-21 17:30:00", product_id: HALF_HOUR, interval_ms: 1800000, instant_buys: 20, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound}
 
   - name: traded_volume_with_a_missing_weekly_total_is_unknown
     description: Review Focus 3. A NULL weekly total gives NULL and unknown on its side, never 0.
@@ -101,13 +101,13 @@ unit_tests:
           - {source_timestamp: "2026-09-21 12:00:20", dt: "2026-09-21"}
     expect:
       rows:
-        - {source_timestamp: "2026-09-21 12:00:00", product_id: RESTATED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:20", product_id: RESTATED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:40", product_id: RESTATED, interval_seconds: 40, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:00", product_id: TRADED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:20", product_id: TRADED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:40", product_id: TRADED, interval_seconds: 40, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:01:00", product_id: TRADED, interval_seconds: 20, instant_buys: 5, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:00", product_id: BLANKED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:20", product_id: BLANKED, interval_seconds: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
-        - {source_timestamp: "2026-09-21 12:00:40", product_id: BLANKED, interval_seconds: 40, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: RESTATED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: RESTATED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: RESTATED, interval_ms: 40000, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: TRADED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: TRADED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: TRADED, interval_ms: 40000, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:01:00", product_id: TRADED, interval_ms: 20000, instant_buys: 5, instant_buys_basis: exact, instant_sells: 0, instant_sells_basis: exact, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:00", product_id: BLANKED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:20", product_id: BLANKED, interval_ms: null, instant_buys: null, instant_buys_basis: unknown, instant_sells: null, instant_sells_basis: unknown, in_rolloff_window: false}
+        - {source_timestamp: "2026-09-21 12:00:40", product_id: BLANKED, interval_ms: 40000, instant_buys: 0, instant_buys_basis: lower_bound, instant_sells: 0, instant_sells_basis: lower_bound, in_rolloff_window: false}

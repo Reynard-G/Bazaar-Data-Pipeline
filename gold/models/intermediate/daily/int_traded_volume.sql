@@ -94,7 +94,8 @@ intervals_across_resets AS (
 intervals AS (
   SELECT
     quotes.*,
-    TIMESTAMP_DIFF(quotes.source_timestamp, quotes.previous_timestamp, MILLISECOND) / 1000 AS interval_seconds,
+    -- Whole milliseconds: a sum of float seconds comes out differently in each order BigQuery adds it.
+    TIMESTAMP_DIFF(quotes.source_timestamp, quotes.previous_timestamp, MILLISECOND) AS interval_ms,
     windowed.source_timestamp IS NOT NULL AS in_rolloff_window,
     across_reset.source_timestamp IS NOT NULL AS spans_reset
   FROM quotes
@@ -109,17 +110,17 @@ intervals AS (
 SELECT
   source_timestamp,
   product_id,
-  interval_seconds,
+  interval_ms,
   IF(buy_week_change >= 0, buy_week_change, NULL) AS instant_buys,
   CASE
     WHEN buy_week_change IS NULL OR buy_week_change < 0 THEN 'unknown'
-    WHEN in_rolloff_window OR spans_reset OR interval_seconds >= {{ var('volume_gap_lower_bound_seconds') }} THEN 'lower_bound'
+    WHEN in_rolloff_window OR spans_reset OR interval_ms >= {{ var('volume_gap_lower_bound_seconds') }} * 1000 THEN 'lower_bound'
     ELSE 'exact'
   END AS instant_buys_basis,
   IF(sell_week_change >= 0, sell_week_change, NULL) AS instant_sells,
   CASE
     WHEN sell_week_change IS NULL OR sell_week_change < 0 THEN 'unknown'
-    WHEN in_rolloff_window OR spans_reset OR interval_seconds >= {{ var('volume_gap_lower_bound_seconds') }} THEN 'lower_bound'
+    WHEN in_rolloff_window OR spans_reset OR interval_ms >= {{ var('volume_gap_lower_bound_seconds') }} * 1000 THEN 'lower_bound'
     ELSE 'exact'
   END AS instant_sells_basis,
   in_rolloff_window,

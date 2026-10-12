@@ -28,7 +28,7 @@ WITH sides AS (
 intervals AS (
   SELECT
     *,
-    TIMESTAMP_DIFF(source_timestamp, previous_timestamp, MILLISECOND) / 1000 AS interval_seconds,
+    TIMESTAMP_DIFF(source_timestamp, previous_timestamp, MILLISECOND) AS interval_ms,
     COALESCE(
       TIMESTAMP_DIFF(source_timestamp, previous_timestamp, MILLISECOND) <= {{ var('max_bridge_seconds') }} * 1000
         AND price IS NOT NULL
@@ -64,7 +64,8 @@ activity AS (
     TIMESTAMP_TRUNC(source_timestamp, HOUR) AS hour_start,
     COUNTIF(move IN ('outbid', 'undercut')) AS competing_moves,
     COUNTIF(move = 'retreat') AS retreats,
-    SUM(IF(is_observed, interval_seconds, 0)) AS observed_seconds
+    -- Whole milliseconds, divided once: a sum of float seconds varies with the order it is added in.
+    SUM(IF(is_observed, interval_ms, 0)) / 1000 AS observed_seconds
   FROM moves
   GROUP BY product_id, side, hour_start
 ),

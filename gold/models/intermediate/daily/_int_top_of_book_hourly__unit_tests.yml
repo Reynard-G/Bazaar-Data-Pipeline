@@ -75,3 +75,49 @@ unit_tests:
       rows:
         - {product_id: D, hour_start: "2026-09-21 15:00:00", buy_outbids: 1, buy_retreats: 0, buy_observed_seconds: 20, buy_completed_runs: 1, buy_censored_runs: 1, buy_top_tenure_median_seconds: 40, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 20, sell_completed_runs: 0, sell_censored_runs: 1, sell_top_tenure_median_seconds: null}
         - {product_id: D, hour_start: "2026-09-21 16:00:00", buy_outbids: 1, buy_retreats: 0, buy_observed_seconds: 40, buy_completed_runs: 0, buy_censored_runs: 1, buy_top_tenure_median_seconds: null, sell_undercuts: 0, sell_retreats: 0, sell_observed_seconds: 40, sell_completed_runs: 0, sell_censored_runs: 0, sell_top_tenure_median_seconds: null}
+
+  - name: top_of_book_observed_seconds_are_exact
+    description: >
+      Fifteen 19.999 s intervals then fifteen of 20.001 s are exactly 600 s. Summed as float
+      seconds in that order they come to 599.9999999999997, and the order BigQuery adds them
+      in varies between runs, so whole milliseconds are summed and divided once.
+    model: int_top_of_book_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: E, source_timestamp: "2026-09-21 17:00:00.000", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:00:19.999", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:00:39.998", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:00:59.997", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:01:19.996", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:01:39.995", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:01:59.994", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:02:19.993", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:02:39.992", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:02:59.991", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:03:19.990", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:03:39.989", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:03:59.988", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:04:19.987", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:04:39.986", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:04:59.985", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:05:19.986", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:05:39.987", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:05:59.988", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:06:19.989", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:06:39.990", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:06:59.991", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:07:19.992", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:07:39.993", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:07:59.994", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:08:19.995", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:08:39.996", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:08:59.997", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:09:19.998", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:09:39.999", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: E, source_timestamp: "2026-09-21 17:10:00.000", best_buy_price: 10, best_sell_price: 20, is_crossed: false, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: E, hour_start: "2026-09-21 17:00:00", buy_observed_seconds: 600, sell_observed_seconds: 600}

@@ -92,9 +92,9 @@ volume AS (
     product_id,
     TIMESTAMP_TRUNC(source_timestamp, HOUR) AS hour_start,
     SUM(IF(instant_buys_basis = 'exact', instant_buys, NULL)) AS instant_buys_exact,
-    SUM(IF(instant_buys_basis = 'exact', interval_seconds, NULL)) AS instant_buys_exact_seconds,
+    SUM(IF(instant_buys_basis = 'exact', interval_ms, NULL)) / 1000 AS instant_buys_exact_seconds,
     SUM(IF(instant_sells_basis = 'exact', instant_sells, NULL)) AS instant_sells_exact,
-    SUM(IF(instant_sells_basis = 'exact', interval_seconds, NULL)) AS instant_sells_exact_seconds
+    SUM(IF(instant_sells_basis = 'exact', interval_ms, NULL)) / 1000 AS instant_sells_exact_seconds
   FROM {{ ref('int_traded_volume') }}
   WHERE dt = {{ run_day() }}
   GROUP BY product_id, hour_start
