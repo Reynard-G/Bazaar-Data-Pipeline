@@ -307,6 +307,33 @@ def test_http_fetcher_retries_a_503_and_returns_the_last_response(failures, stat
     assert (result.status, result.body) == (status, body)
 
 
+def test_http_fetcher_does_not_wait_out_a_retry_after_header():
+    """urllib3 honours Retry-After on 429 and 503 for up to six hours. A 503 asking for 30 s
+    held the request past Cloud Run's 30 s limit, which ends it as a bare 504 with no
+    fetch-log record, so completeness counted a source outage as a collector fault."""
+    attempts = 0
+
+    class ThrottlingHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            nonlocal attempts
+            attempts += 1
+            self.send_response(503)
+            self.send_header("Retry-After", "5")
+            self.end_headers()
+
+        def log_message(self, format, *args):
+            pass
+
+    with running(HTTPServer(("127.0.0.1", 0), ThrottlingHandler)) as port:
+        fetcher = HttpFetcher(user_agent="test-agent", retries=2, backoff_factor=0.0)
+        started = time.monotonic()
+        result = fetcher.get(f"http://127.0.0.1:{port}/")
+        elapsed = time.monotonic() - started
+
+    assert (attempts, result.status) == (3, 503)
+    assert elapsed < 5
+
+
 def test_http_fetcher_does_not_retry_a_read_timeout():
     """A hung source is tried once: in an outage the timeout repeats on every retry, and the
     next scheduled fetch, 20 s later, is the real retry. Retrying stacked three timeouts into

@@ -53,7 +53,8 @@ class HttpFetcher:
             backoff_factor=backoff_factor,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset({"GET"}),
-            respect_retry_after_header=True,
+            # A Retry-After of 30 s or more would hold the request past Cloud Run's limit.
+            respect_retry_after_header=False,
             raise_on_status=False,  # return the last response instead of raising
         )
         self._session = requests.Session()
