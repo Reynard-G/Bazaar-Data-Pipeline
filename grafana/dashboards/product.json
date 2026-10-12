@@ -112,7 +112,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_open AS open,\n  best_sell_high AS high,\n  best_sell_low AS low,\n  best_sell_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_open AS open,\n  best_sell_high AS high,\n  best_sell_low AS low,\n  best_sell_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1}, "overrides": []},
@@ -138,7 +138,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  best_buy_open AS open,\n  best_buy_high AS high,\n  best_buy_low AS low,\n  best_buy_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_buy_open AS open,\n  best_buy_high AS high,\n  best_buy_low AS low,\n  best_buy_close AS close\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1}, "overrides": []},
@@ -164,7 +164,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_buy_volume_basis = 'exact', instant_buy_volume, NULL) AS exact,\n  IF(instant_buy_volume_basis = 'lower_bound', instant_buy_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_buy_volume_basis = 'exact', instant_buy_volume, NULL) AS exact,\n  IF(instant_buy_volume_basis = 'lower_bound', instant_buy_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -193,7 +193,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_sell_volume_basis = 'exact', instant_sell_volume, NULL) AS exact,\n  IF(instant_sell_volume_basis = 'lower_bound', instant_sell_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  IF(instant_sell_volume_basis = 'exact', instant_sell_volume, NULL) AS exact,\n  IF(instant_sell_volume_basis = 'lower_bound', instant_sell_volume, NULL) AS lower_bound\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {
@@ -223,7 +223,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_close - best_buy_close AS spread\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  best_sell_close - best_buy_close AS spread\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "locale", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
@@ -243,7 +243,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  bucket_start AS time,\n  sample_count AS product,\n  market_snapshot_count AS market\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  bucket_start AS time,\n  sample_count AS product,\n  market_snapshot_count AS market\nFROM `gold.gold_quote_candles_${grain}`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "locale", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
@@ -263,7 +263,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  hour_start AS time,\n  net_margin_pct AS net_margin\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  hour_start AS time,\n  net_margin_pct AS net_margin\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "percentunit", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
@@ -283,7 +283,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  hour_start AS time,\n  instant_buys_per_hour_estimate AS instant_buys,\n  instant_sells_per_hour_estimate AS instant_sells\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  hour_start AS time,\n  instant_buys_per_hour_estimate AS instant_buys,\n  instant_sells_per_hour_estimate AS instant_sells\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "locale", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
@@ -303,7 +303,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  hour_start AS time,\n  buy_outbids_per_hour AS buy_outbids,\n  sell_undercuts_per_hour AS sell_undercuts\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  hour_start AS time,\n  buy_outbids_per_hour AS buy_outbids,\n  sell_undercuts_per_hour AS sell_undercuts\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "short", "decimals": 1, "custom": {"spanNulls": false}}, "overrides": []},
@@ -323,7 +323,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  hour_start AS time,\n  buy_top_tenure_median_seconds AS buy_order,\n  sell_top_tenure_median_seconds AS sell_offer\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = '${product}'\nORDER BY time"
+          "rawSql": "SELECT\n  hour_start AS time,\n  buy_top_tenure_median_seconds AS buy_order,\n  sell_top_tenure_median_seconds AS sell_offer\nFROM `gold.gold_product_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n  AND product_id = ${product:sqlstring}\nORDER BY time"
         }
       ],
       "fieldConfig": {"defaults": {"unit": "s", "decimals": 0, "custom": {"spanNulls": false}}, "overrides": []},
@@ -343,7 +343,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, median_spread_pct) AS median_spread_pct\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, median_spread_pct) AS median_spread_pct\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = ${product:sqlstring}\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
         }
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "median_spread_pct", "emptyValue": "null"}}],
@@ -367,7 +367,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, mean_instant_buys_per_hour) AS mean_instant_buys_per_hour\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = '${product}'\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
+          "rawSql": "SELECT day_group, FORMAT('%02d', hour_of_day) AS hour, IF(is_sparse, NULL, mean_instant_buys_per_hour) AS mean_instant_buys_per_hour\nFROM `gold.gold_product_patterns_local`(${__timezone:sqlstring})\nWHERE product_id = ${product:sqlstring}\nORDER BY STRPOS('ALL MON TUE WED THU FRI SAT SUN', day_group), hour_of_day"
         }
       ],
       "transformations": [{"id": "groupingToMatrix", "options": {"columnField": "hour", "rowField": "day_group", "valueField": "mean_instant_buys_per_hour", "emptyValue": "null"}}],
