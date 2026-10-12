@@ -4,7 +4,7 @@ Cloud Run's memory metric has a 60 s sample period and this job's peak lasts abo
 minutes, so identical builds of one day reported anything from 0.53 to 0.86 of the limit.
 The cgroup's own counters record the true peak, and memory.stat splits it into program
 memory (anon) and cached files (file), of which shmem is the part backed by memory: on
-Cloud Run that includes the shuffle files Spark keeps in /tmp.
+Cloud Run that includes whatever DuckDB spills to its temp directory under /tmp.
 """
 
 from __future__ import annotations
@@ -45,7 +45,7 @@ def _read_stat(path: str) -> dict[str, int]:
 
 
 def directory_bytes(path: str) -> int:
-    """Bytes in every file under path. Spark creates and deletes shuffle files while this
+    """Bytes in every file under path. DuckDB creates and deletes spill files while this
     walks, so a file that vanishes between listing and measuring counts as nothing."""
     total = 0
     for directory, _, files in os.walk(path):

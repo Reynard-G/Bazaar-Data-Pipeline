@@ -12,7 +12,6 @@ import os
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
 from typing import NamedTuple
 
 import duckdb
@@ -52,18 +51,19 @@ def build_silver(
     dimension and the counts, so everything downstream runs against the output itself.
     """
     bronze = stage_bronze(con, bronze_path)
-    write_quotes(bronze.quotes, f"{output_root}/quotes")
+    write_quotes(bronze.quotes, f"{output_root}/quotes", day)
     write_partitioned(
-        _by_utc_day(encode_snapshots(bronze.documents, day)), f"{output_root}/snapshots", "source_timestamp"
+        _by_utc_day(encode_snapshots(bronze.documents, day)), f"{output_root}/snapshots", "source_timestamp", day
     )
     election = read_election(con, election_path)
     write_partitioned(
         _by_utc_day(election.perks.project(f"*, {date_literal(day)} AS batch_date")),
         f"{output_root}/election",
         "source_timestamp, role, perk_name NULLS FIRST",
+        day,
     )
     write_partitioned(
-        _for_day(bronze.rejects.union(election.rejects), day), f"{output_root}/rejects", "object_key"
+        _for_day(bronze.rejects.union(election.rejects), day), f"{output_root}/rejects", "object_key", day
     )
 
     quotes = read_partition(con, f"{output_root}/quotes", day)
@@ -74,13 +74,14 @@ def build_silver(
         _for_day(check_quotes(quotes, day).union(check_level_order(quotes, day)), day),
         f"{output_root}/exceptions",
         "product_id, exception_type, details_json",
+        day,
     )
     # The dimension is the catalogue as this day knew it, so it is a daily slice like the
     # rest. Current state is the newest partition, never the table read whole.
     dimension = build_product_dimension(
         quotes.project("product_id").distinct(), read_items(con, items_path, through=day), day
     )
-    write_partitioned(_for_day(dimension, day), f"{output_root}/dim_products", "product_id, valid_from")
+    write_partitioned(_for_day(dimension, day), f"{output_root}/dim_products", "product_id, valid_from", day)
 
     return {table: _count_day(con, f"{output_root}/{table}", day) for table in TABLES}
 
@@ -96,10 +97,6 @@ def read_partition(con: DuckDBPyConnection, path: str, day: date) -> DuckDBPyRel
 
 
 def _count_day(con: DuckDBPyConnection, path: str, day: date) -> int:
-    """Rows written for one day, or zero where the day wrote no partition: a clean day
-    rejects nothing and may raise no exceptions."""
-    if not list((Path(path) / f"dt={day.isoformat()}").glob("*.parquet")):
-        return 0
     return read_partition(con, path, day).aggregate("count(*)").fetchone()[0]
 
 

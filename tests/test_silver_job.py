@@ -224,6 +224,24 @@ def test_rejects_from_an_earlier_day_survive_a_later_build(con, tmp_path):
     ]
 
 
+def test_rebuilding_a_day_that_no_longer_rejects_anything_clears_its_rejects(con, tmp_path):
+    """The day built is replaced even when a table has no rows for it.
+
+    Only the days present in the rows were written, so the rebuild left the first build's
+    reject in place and reported it again, to the count and to the rejects alert.
+    """
+    bronze, items, election = a_day_of_bronze(tmp_path)
+    output = str(tmp_path / "silver")
+    build_silver(con, bronze, items, election, output, day=DAY)
+
+    # Stands in for a parser fix that now accepts the object.
+    (Path(bronze) / "1789740000000.json.gz").unlink()
+    counts = build_silver(con, bronze, items, election, output, day=DAY)
+
+    assert counts["rejects"] == 0
+    assert collect(table(con, output, "rejects")) == []
+
+
 def a_clean_day_of_bronze(root):
     """A day with nothing anomalous in it: one catalogued product whose book is always
     two-sided, ordered and uncrossed, on a day before the election was collected: its
@@ -240,7 +258,7 @@ def a_clean_day_of_bronze(root):
 
 
 def test_a_day_with_no_exceptions_reports_zero_rather_than_failing(con, tmp_path):
-    """No rows means no partition is written for the day.
+    """No rows writes an empty partition for the day, which counts as zero.
 
     The exceptions count read that day's partition back directly, so a clean day failed
     after every table had already been written, the same trap the rejects count avoids.

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
 from duckdb import DuckDBPyRelation
@@ -13,22 +14,25 @@ PARTITION_FILE = "part-0.parquet"
 INCOMING_FILE = ".part-0.parquet.incoming"
 
 
-def write_partitioned(relation: DuckDBPyRelation, path: str, order_by: str) -> None:
-    """Replace each day partition present in relation with one file, leaving the rest.
+def write_partitioned(relation: DuckDBPyRelation, path: str, order_by: str, day: date) -> None:
+    """Replace the partition of the day built, and of any other day present in relation,
+    with one file each, leaving the rest.
 
-    Only the partitions present are touched, so correcting one day never destroys the rest
-    of the table. A partition is always exactly one file: any file an earlier writer left
-    beside it, such as Spark's several part files, would double-count its rows.
+    Only those partitions are touched, so correcting one day never destroys the rest of the
+    table. The day built is written even with no rows: a rebuild that no longer produces any
+    would otherwise leave the earlier build's rows in place. A partition is always exactly
+    one file: any file an earlier writer left beside it, such as the several part files
+    Spark wrote, would double-count its rows.
 
     order_by must be a total order. The file is then the same on every rebuild of the day,
     not merely its rows.
     """
-    days = [day for (day,) in relation.project("dt").distinct().order("dt").fetchall()]
-    for day in days:
-        directory = Path(path) / f"dt={day}"
+    present = {partition for (partition,) in relation.project("dt").distinct().fetchall()}
+    for partition in sorted(present | {day.isoformat()}):
+        directory = Path(path) / f"dt={partition}"
         directory.mkdir(parents=True, exist_ok=True)
         incoming = directory / INCOMING_FILE
-        relation.filter(f"dt = '{day}'").project("* EXCLUDE (dt)").order(order_by).write_parquet(
+        relation.filter(f"dt = '{partition}'").project("* EXCLUDE (dt)").order(order_by).write_parquet(
             str(incoming), compression="zstd"
         )
         for existing in directory.glob("*.parquet"):
@@ -36,9 +40,9 @@ def write_partitioned(relation: DuckDBPyRelation, path: str, order_by: str) -> N
         incoming.rename(directory / PARTITION_FILE)
 
 
-def write_quotes(quotes: DuckDBPyRelation, path: str) -> None:
+def write_quotes(quotes: DuckDBPyRelation, path: str, day: date) -> None:
     """Daily partitions by UTC day. One narrow row per product per snapshot, so an hourly
     grain would split a day into slices too small to be worth their own metadata."""
     write_partitioned(
-        quotes.project(f"*, {utc_day('source_timestamp')} AS dt"), path, "product_id, source_timestamp"
+        quotes.project(f"*, {utc_day('source_timestamp')} AS dt"), path, "product_id, source_timestamp", day
     )
