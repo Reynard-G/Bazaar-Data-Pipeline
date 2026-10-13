@@ -290,11 +290,39 @@
       "options": {"legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}}
     },
     {
+      "id": 15,
+      "type": "state-timeline",
+      "title": "${product:text}: margin open or closed after tax",
+      "description": "Open while the net margin after tax is above 0 at a snapshot. A crossed snapshot is skipped and one missed publication bridged; blank after a collection gap or past the last gold snapshot. Design doc 3.3.7.",
+      "gridPos": {"x": 0, "y": 37, "w": 24, "h": 4},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH runs AS (\n  SELECT\n    run_start_at,\n    run_end_at,\n    is_open,\n    LEAD(run_start_at) OVER (ORDER BY run_start_at) AS next_run_start_at\n  FROM `gold.int_margin_runs`\n  WHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\n    AND product_id = ${product:sqlstring}\n)\nSELECT run_start_at AS time, IF(is_open, 'open', 'closed') AS margin\nFROM runs\nUNION ALL\nSELECT TIMESTAMP_ADD(run_end_at, INTERVAL 20 SECOND), CAST(NULL AS STRING)\nFROM runs\nWHERE next_run_start_at IS NULL\n  OR TIMESTAMP_DIFF(next_run_start_at, run_end_at, SECOND) > 45\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {"mode": "thresholds"},
+          "thresholds": {"mode": "absolute", "steps": [{"color": "transparent", "value": null}]},
+          "mappings": [{"type": "value", "options": {"open": {"text": "Open", "color": "green", "index": 0}, "closed": {"text": "Closed", "color": "#808080", "index": 1}}}],
+          "custom": {"fillOpacity": 80, "lineWidth": 0}
+        },
+        "overrides": []
+      },
+      "options": {"mergeValues": true, "showValue": "never", "alignValue": "left", "rowHeight": 0.9, "legend": {"showLegend": true, "displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "single", "sort": "none"}}
+    },
+    {
       "id": 11,
       "type": "timeseries",
       "title": "Top-of-book competition per hour",
       "description": "Outbids of the best buy order and undercuts of the best sell offer, per hour observed. A move reversed within 20 seconds is invisible, so these are lower bounds.",
-      "gridPos": {"x": 0, "y": 37, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 41, "w": 12, "h": 8},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -314,7 +342,7 @@
       "type": "timeseries",
       "title": "Median time a best price held",
       "description": "Over runs that both started and ended with an observed move, by the hour they started.",
-      "gridPos": {"x": 12, "y": 37, "w": 12, "h": 8},
+      "gridPos": {"x": 12, "y": 41, "w": 12, "h": 8},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -334,7 +362,7 @@
       "type": "table",
       "title": "Median spread at the hourly close, by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
       "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
-      "gridPos": {"x": 0, "y": 45, "w": 24, "h": 9},
+      "gridPos": {"x": 0, "y": 49, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -358,7 +386,7 @@
       "type": "table",
       "title": "Instant buys per hour, mean by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
       "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
-      "gridPos": {"x": 0, "y": 54, "w": 24, "h": 9},
+      "gridPos": {"x": 0, "y": 58, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
