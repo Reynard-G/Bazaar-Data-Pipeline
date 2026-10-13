@@ -1,0 +1,86 @@
+unit_tests:
+  - name: margin_runs_split_on_state_and_gap
+    description: >
+      Under a 5% tax, A is open at 12:00:00 and 12:00:40 across a crossed snapshot, which is
+      skipped, so its amounts of 1 count nowhere. At 12:01:00 the margin is exactly 0, which
+      is closed, and at 12:01:20 the buy side is empty, closed too. A reopens at 12:01:40 and
+      again after a 2-minute gap. The previous day's row is not read.
+    model: int_margin_runs
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-20 23:59:40", best_buy_price: 80, best_sell_price: 200, best_buy_amount: 1, best_sell_amount: 1, is_crossed: false, dt: "2026-09-20"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 80, best_sell_price: 200, best_buy_amount: 5, best_sell_amount: 7, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 210, best_sell_price: 200, best_buy_amount: 1, best_sell_amount: 1, is_crossed: true, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 160, best_sell_price: 200, best_buy_amount: 3, best_sell_amount: 9, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:00", best_buy_price: 190, best_sell_price: 200, best_buy_amount: 4, best_sell_amount: 4, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:20", best_buy_price: null, best_sell_price: 200, best_buy_amount: null, best_sell_amount: 6, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:01:40", best_buy_price: 80, best_sell_price: 200, best_buy_amount: 2, best_sell_amount: 2, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:03:40", best_buy_price: 80, best_sell_price: 200, best_buy_amount: 2, best_sell_amount: 2, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('int_traded_volume')
+        rows: []
+    expect:
+      rows:
+        - {product_id: A, run_start_at: "2026-09-21 12:00:00", run_end_at: "2026-09-21 12:00:40", is_open: true, snapshots: 2, mean_net_margin_pct: 0.78125, max_net_margin_pct: 1.375, min_net_margin_pct: 0.1875, net_margin_pct_at_open: 1.375, best_buy_price_at_open: 80, best_sell_price_at_open: 200, min_best_buy_amount: 3, min_best_sell_amount: 7, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_sells_exact: null, instant_sells_exact_seconds: null, tax_basis: reviewed}
+        - {product_id: A, run_start_at: "2026-09-21 12:01:00", run_end_at: "2026-09-21 12:01:20", is_open: false, snapshots: 2, mean_net_margin_pct: 0.0, max_net_margin_pct: 0.0, min_net_margin_pct: 0.0, net_margin_pct_at_open: 0.0, best_buy_price_at_open: 190, best_sell_price_at_open: 200, min_best_buy_amount: 4, min_best_sell_amount: 4, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_sells_exact: null, instant_sells_exact_seconds: null, tax_basis: reviewed}
+        - {product_id: A, run_start_at: "2026-09-21 12:01:40", run_end_at: "2026-09-21 12:01:40", is_open: true, snapshots: 1, mean_net_margin_pct: 1.375, max_net_margin_pct: 1.375, min_net_margin_pct: 1.375, net_margin_pct_at_open: 1.375, best_buy_price_at_open: 80, best_sell_price_at_open: 200, min_best_buy_amount: 2, min_best_sell_amount: 2, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_sells_exact: null, instant_sells_exact_seconds: null, tax_basis: reviewed}
+        - {product_id: A, run_start_at: "2026-09-21 12:03:40", run_end_at: "2026-09-21 12:03:40", is_open: true, snapshots: 1, mean_net_margin_pct: 1.375, max_net_margin_pct: 1.375, min_net_margin_pct: 1.375, net_margin_pct_at_open: 1.375, best_buy_price_at_open: 80, best_sell_price_at_open: 200, min_best_buy_amount: 2, min_best_sell_amount: 2, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_sells_exact: null, instant_sells_exact_seconds: null, tax_basis: reviewed}
+
+  - name: margin_runs_follow_a_tax_change
+    description: >
+      The tax rises from 5% to 25% at 12:00:20, a snapshot's own instant, so B's margin falls
+      from 0.9 to 0.5 there but stays open: one run, whose tax basis is the least certain of
+      its snapshots'.
+    model: int_margin_runs
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 200, best_sell_price: 400, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 200, best_sell_price: 400, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: B, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 200, best_sell_price: 400, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: "2026-09-21 12:00:20", bazaar_tax_rate: 0.05, tax_basis: reviewed}
+          - {valid_from: "2026-09-21 12:00:20", valid_to: null, bazaar_tax_rate: 0.25, tax_basis: assumed_base}
+      - input: ref('int_traded_volume')
+        rows: []
+    expect:
+      rows:
+        - {product_id: B, run_start_at: "2026-09-21 12:00:00", run_end_at: "2026-09-21 12:00:40", is_open: true, snapshots: 3, max_net_margin_pct: 0.9, min_net_margin_pct: 0.5, net_margin_pct_at_open: 0.9, tax_basis: assumed_base}
+
+  - name: margin_runs_take_exact_volume_inside_the_run
+    description: >
+      C is open from 12:00:00 to 12:00:40. The interval ending at 12:00:00 is the one in which
+      it opened, so its 99s are not the run's. Of the intervals ending inside the run, a
+      lower_bound buy volume and an unknown sell volume are left out. The closed run at
+      12:01:00 has no interval ending inside it, so its volume is NULL, never 0.
+    model: int_margin_runs
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:00", best_buy_price: 80, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 80, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:40", best_buy_price: 80, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:01:00", best_buy_price: 190, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('int_traded_volume')
+        rows:
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:00", interval_ms: 20000, instant_buys: 99, instant_buys_basis: exact, instant_sells: 99, instant_sells_basis: exact, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:20", interval_ms: 20000, instant_buys: 3, instant_buys_basis: exact, instant_sells: null, instant_sells_basis: unknown, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:00:40", interval_ms: 20000, instant_buys: 5, instant_buys_basis: lower_bound, instant_sells: 6, instant_sells_basis: exact, dt: "2026-09-21"}
+          - {product_id: C, source_timestamp: "2026-09-21 12:01:00", interval_ms: 20000, instant_buys: 7, instant_buys_basis: exact, instant_sells: 8, instant_sells_basis: exact, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: C, run_start_at: "2026-09-21 12:00:00", is_open: true, instant_buys_exact: 3, instant_buys_exact_seconds: 20, instant_sells_exact: 6, instant_sells_exact_seconds: 20}
+        - {product_id: C, run_start_at: "2026-09-21 12:01:00", is_open: false, instant_buys_exact: null, instant_buys_exact_seconds: null, instant_sells_exact: null, instant_sells_exact_seconds: null}

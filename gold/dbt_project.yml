@@ -35,6 +35,9 @@ vars:
   # Consecutive snapshots further apart than this are a collection gap, not a quiet market:
   # one missed publication (40 s) is bridged (design doc 3.3.7, 3.3.11).
   max_bridge_seconds: 45
+  # A margin is open while net_margin_pct after tax exceeds this. Episodes record every margin
+  # positive after tax; rankings apply stricter thresholds (design doc 3.3.7).
+  episode_min_margin_pct: 0
   # A product whose slower side trades less than this in a week is thin and left out of the
   # rankings: 10 an hour (Reynard, 2026-10-02).
   thin_demand_per_week: 1680
