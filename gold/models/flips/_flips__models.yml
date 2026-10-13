@@ -1,0 +1,7 @@
+models:
+  - name: flip_mart_as_of
+    description: >
+      The best flips as of any instant (design doc 3.3.9, ADR-028), a table function:
+      SELECT * FROM gold.flip_mart_as_of(TIMESTAMP '2026-10-04 12:00:00+00'). Every open,
+      unguarded flip at that instant, ranked by coins per hour, with how long it has been
+      open and its chance of lasting 180 s. Reads one day of quotes, about 0.44 GiB a call.
