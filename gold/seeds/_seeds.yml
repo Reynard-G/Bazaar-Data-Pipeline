@@ -1,8 +1,8 @@
 seeds:
   - name: perk_effects
     description: >
-      Every perk seen in the election resource, and every perk known to change trading, with
-      its effect. A multiplier of 1 means the perk was reviewed and does not touch that rule;
+      Every perk on the wiki's Mayor Election page (2026-10-12), regular, special and one-time
+      candidates alike, with its effect. A multiplier of 1 means the perk was reviewed and does not touch that rule;
       NULL means an effect is stated but not quantified, as with Aura's Fundraising. A perk
       missing from this seed is unreviewed, and the regime counts NULL and missing alike as x1
       with basis 'assumed_base' (design doc 3.3.4). Keyed by perk name, never by candidate:
