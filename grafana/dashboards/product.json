@@ -93,7 +93,7 @@
       "id": 16,
       "type": "stat",
       "title": "Tax in force now",
-      "description": "The Bazaar tax on a sale in force now, with the mayor, as of the last dbt run, at Bazaar Flipper level 1 (the dbt variable bazaar_flipper_level). Derpy quadruples it. Assumed: the perks in office are not yet reviewed in the perk_effects seed, so no multiplier is applied.",
+      "description": "The Bazaar tax on a sale in force now, with the mayor, as of the last dbt run, at Bazaar Flipper level 1 (the dbt variable bazaar_flipper_level). Derpy quadruples it. \"Unreviewed perks\" means a perk in office is not yet in the perk_effects seed, so no multiplier is applied for it.",
       "gridPos": {"x": 4, "y": 0, "w": 6, "h": 4},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
@@ -103,7 +103,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT FORMAT('%s%% · Mayor %s · %s', FORMAT('%.4g', bazaar_tax_rate * 100), COALESCE(mayor_name, 'unknown'), IF(tax_basis = 'reviewed', 'reviewed', 'assumed')) AS tax_in_force\nFROM `gold.int_trading_regime`\nWHERE valid_to IS NULL"
+          "rawSql": "SELECT FORMAT('%s%% · Mayor %s%s', FORMAT('%.4g', bazaar_tax_rate * 100), COALESCE(mayor_name, 'unknown'), IF(tax_basis = 'reviewed', '', ' · unreviewed perks')) AS tax_in_force\nFROM `gold.int_trading_regime`\nWHERE valid_to IS NULL"
         }
       ],
       "options": {
