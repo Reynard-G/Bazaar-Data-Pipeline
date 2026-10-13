@@ -17,7 +17,7 @@ vars:
   # the outgoing mayor (design doc 3.3.4).
   calendar_tolerance_seconds: 3600
   # Reynard's Bazaar Flipper account upgrade, 0 to 2.
-  bazaar_flipper_level: 0
+  bazaar_flipper_level: 1
   # A cluster of falls is a roll-off window once one of its snapshots has at least this many
   # products' weekly totals falling. Every window on 2026-09-21 peaked at 418 or more; no other
   # snapshot passed 6.

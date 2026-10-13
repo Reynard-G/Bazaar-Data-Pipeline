@@ -44,7 +44,7 @@ unit_tests:
       Both terms get 640 x 10 = 6,400. Five days without a payload still bracket 516's start.
     model: int_trading_regime
     overrides:
-      vars: {day: "2026-09-30"}
+      vars: {day: "2026-09-30", bazaar_flipper_level: 0}
     given:
       - input: ref('stg_election_perks')
         rows:
@@ -69,7 +69,7 @@ unit_tests:
       both bases are assumed_base. A perk swap within one election year is an observed boundary.
     model: int_trading_regime
     overrides:
-      vars: {day: "2026-09-28"}
+      vars: {day: "2026-09-28", bazaar_flipper_level: 0}
     given:
       - input: ref('stg_election_perks')
         rows:
@@ -90,7 +90,7 @@ unit_tests:
     description: "Mayor Nancy stands in with no perks: an empty, fully known perk set."
     model: int_trading_regime
     overrides:
-      vars: {day: "2026-09-28"}
+      vars: {day: "2026-09-28", bazaar_flipper_level: 0}
     given:
       - input: ref('stg_election_perks')
         rows:
@@ -183,7 +183,7 @@ unit_tests:
       interval opens there with an unknown mayor and the base rates.
     model: int_trading_regime
     overrides:
-      vars: {day: "2026-09-29"}
+      vars: {day: "2026-09-29", bazaar_flipper_level: 0}
     given:
       - input: ref('stg_election_perks')
         rows:
@@ -226,7 +226,7 @@ unit_tests:
       Seed rows after the day built are left out.
     model: int_trading_regime
     overrides:
-      vars: {day: "2026-09-27"}
+      vars: {day: "2026-09-27", bazaar_flipper_level: 0}
     given:
       - input: ref('stg_election_perks')
         rows:
