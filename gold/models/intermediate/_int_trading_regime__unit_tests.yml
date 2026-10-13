@@ -297,3 +297,28 @@ unit_tests:
       rows:
         - {valid_from: "2026-09-29 22:08:10", valid_to: "2026-09-29 23:15:00", election_year: 515, mayor_name: Diaz, state_source: observed, boundary_source: collection_start}
         - {valid_from: "2026-09-29 23:15:00", valid_to: null, election_year: 516, mayor_name: null, state_source: predicted, boundary_source: calendar}
+
+  - name: regime_a_zero_multiplier_zeroes_the_rule
+    description: >
+      Technoblade's Anarchy removes the Bazaar tax (x0). Closed Shops is made up, to zero the
+      NPC buy limit the same way. Zero has no logarithm, so the product of the multipliers
+      cannot be taken through one; both rules must still come out 0, not fail the build.
+    model: int_trading_regime
+    overrides:
+      vars: {day: "2026-09-30", bazaar_flipper_level: 1}
+    given:
+      - input: ref('stg_election_perks')
+        rows:
+          - {source_timestamp: "2026-09-30 00:08:10", election_year: 516, role: MAYOR, candidate_name: Technoblade, perk_name: Anarchy, dt: "2026-09-30"}
+          - {source_timestamp: "2026-09-30 00:08:10", election_year: 516, role: MAYOR, candidate_name: Technoblade, perk_name: Closed Shops, dt: "2026-09-30"}
+      - input: ref('perk_effects')
+        rows:
+          - {perk_name: Anarchy, bazaar_tax_multiplier: 0, npc_buy_limit_multiplier: 1}
+          - {perk_name: Closed Shops, bazaar_tax_multiplier: 1, npc_buy_limit_multiplier: 0}
+      - input: ref('mayor_terms_before_collection')
+        rows: []
+      - input: ref('trading_rules')
+        rows: *trading_rules
+    expect:
+      rows:
+        - {valid_from: "2026-09-30 00:08:10", valid_to: null, election_year: 516, mayor_name: Technoblade, bazaar_tax_multiplier: 0, bazaar_tax_rate: 0, npc_buy_limit_multiplier: 0, tax_basis: reviewed}

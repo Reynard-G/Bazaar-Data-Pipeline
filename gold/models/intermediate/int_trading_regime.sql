@@ -40,9 +40,16 @@ payload_states AS (
     MAX(IF(role = 'MINISTER', candidate_name, NULL)) AS minister_name,
     COALESCE(STRING_AGG(CONCAT(role, ': ', perk_name), ', ' ORDER BY role, perk_name), '') AS perks,
     -- BigQuery has no product aggregate. The multipliers are small whole numbers, so the
-    -- rounded exponent of the summed logarithms is exact.
-    ROUND(EXP(SUM(LN(COALESCE(bazaar_tax_multiplier, 1)))), 6) AS bazaar_tax_multiplier,
-    ROUND(EXP(SUM(LN(COALESCE(npc_buy_limit_multiplier, 1)))), 6) AS npc_buy_limit_multiplier,
+    -- rounded exponent of the summed logarithms is exact. Zero has no logarithm: it is summed
+    -- as 1 and then zeroes the product (Technoblade's Anarchy removed the tax).
+    IF(
+      LOGICAL_OR(bazaar_tax_multiplier = 0), 0,
+      ROUND(EXP(SUM(LN(COALESCE(NULLIF(bazaar_tax_multiplier, 0), 1)))), 6)
+    ) AS bazaar_tax_multiplier,
+    IF(
+      LOGICAL_OR(npc_buy_limit_multiplier = 0), 0,
+      ROUND(EXP(SUM(LN(COALESCE(NULLIF(npc_buy_limit_multiplier, 0), 1)))), 6)
+    ) AS npc_buy_limit_multiplier,
     IF(LOGICAL_AND(tax_reviewed), 'reviewed', 'assumed_base') AS tax_basis,
     IF(LOGICAL_AND(npc_reviewed), 'reviewed', 'assumed_base') AS npc_limit_basis
   FROM payload_perks
