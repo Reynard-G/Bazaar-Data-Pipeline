@@ -77,6 +77,9 @@ models:
     patterns:
       +schema: gold
       +materialized: table
+    episodes:
+      +schema: gold
+      +materialized: view
     marts:
       +schema: gold
       +materialized: incremental

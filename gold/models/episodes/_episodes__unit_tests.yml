@@ -1,0 +1,56 @@
+unit_tests:
+  - name: episodes_join_open_runs_across_midnight
+    description: >
+      A's open run ends at 23:59:40 and the next day's starts at 00:00:00, 20 s later: one
+      episode, opened 20 s after a closed run and closed by the closed run at 00:01:00. The
+      mean is weighted by snapshots, the opening facts come from the first run, and the
+      least certain tax basis wins. The id is the hex MD5 of 'A|2026-09-20T23:58:20.000000Z'.
+    model: gold_margin_episodes
+    given:
+      - input: ref('int_margin_runs')
+        rows:
+          - {product_id: A, run_start_at: "2026-09-20 23:50:00", run_end_at: "2026-09-20 23:58:00", is_open: false, snapshots: 25, dt: "2026-09-20"}
+          - {product_id: A, run_start_at: "2026-09-20 23:58:20", run_end_at: "2026-09-20 23:59:40", is_open: true, snapshots: 5, mean_net_margin_pct: 0.5, max_net_margin_pct: 0.6, min_net_margin_pct: 0.4, net_margin_pct_at_open: 0.4, best_buy_price_at_open: 100, best_sell_price_at_open: 150, min_best_buy_amount: 3, min_best_sell_amount: 4, instant_buys_exact: 10, instant_buys_exact_seconds: 60, instant_sells_exact: 20, instant_sells_exact_seconds: 60, tax_basis: reviewed, dt: "2026-09-20"}
+          - {product_id: A, run_start_at: "2026-09-21 00:00:00", run_end_at: "2026-09-21 00:00:40", is_open: true, snapshots: 3, mean_net_margin_pct: 0.25, max_net_margin_pct: 0.3, min_net_margin_pct: 0.2, net_margin_pct_at_open: 0.2, best_buy_price_at_open: 110, best_sell_price_at_open: 150, min_best_buy_amount: 2, min_best_sell_amount: 5, instant_buys_exact: 5, instant_buys_exact_seconds: 40, instant_sells_exact: null, instant_sells_exact_seconds: null, tax_basis: assumed_base, dt: "2026-09-21"}
+          - {product_id: A, run_start_at: "2026-09-21 00:01:00", run_end_at: "2026-09-21 00:05:00", is_open: false, snapshots: 13, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {episode_id: 0070df78d47554ffadfe33d995606d7d, product_id: A, started_at: "2026-09-20 23:58:20", last_open_at: "2026-09-21 00:00:40", closed_at: "2026-09-21 00:01:00", duration_seconds: 140, started_by: margin_opened, ended_by: margin_closed, is_censored: false, snapshots_open: 8, mean_net_margin_pct: 0.40625, max_net_margin_pct: 0.6, min_net_margin_pct: 0.2, net_margin_pct_at_open: 0.4, best_buy_price_at_open: 100, best_sell_price_at_open: 150, min_best_buy_amount: 2, min_best_sell_amount: 4, instant_buys_exact: 15, instant_buys_exact_seconds: 100, instant_sells_exact: 20, instant_sells_exact_seconds: 60, tax_basis: assumed_base}
+
+  - name: episodes_split_at_gaps_and_censor_the_end
+    description: >
+      B's first run has nothing before it (data_start) and 100 s to the next day's open run,
+      a collection gap that ends one episode and starts the next. That one closes at 00:01:40;
+      B reopens 20 s after the closed run and is still open when the data ends, so its
+      one-snapshot episode lasts 0 s and is censored. C is closed all day and has no episode.
+    model: gold_margin_episodes
+    given:
+      - input: ref('int_margin_runs')
+        rows:
+          - {product_id: B, run_start_at: "2026-09-20 23:59:00", run_end_at: "2026-09-20 23:59:20", is_open: true, snapshots: 2, dt: "2026-09-20"}
+          - {product_id: B, run_start_at: "2026-09-21 00:01:00", run_end_at: "2026-09-21 00:01:20", is_open: true, snapshots: 2, dt: "2026-09-21"}
+          - {product_id: B, run_start_at: "2026-09-21 00:01:40", run_end_at: "2026-09-21 00:02:00", is_open: false, snapshots: 2, dt: "2026-09-21"}
+          - {product_id: B, run_start_at: "2026-09-21 00:02:20", run_end_at: "2026-09-21 00:02:20", is_open: true, snapshots: 1, dt: "2026-09-21"}
+          - {product_id: C, run_start_at: "2026-09-21 00:00:00", run_end_at: "2026-09-21 23:59:40", is_open: false, snapshots: 4320, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: B, started_at: "2026-09-20 23:59:00", last_open_at: "2026-09-20 23:59:20", closed_at: null, duration_seconds: 20, started_by: data_start, ended_by: collection_gap, is_censored: true, snapshots_open: 2}
+        - {product_id: B, started_at: "2026-09-21 00:01:00", last_open_at: "2026-09-21 00:01:20", closed_at: "2026-09-21 00:01:40", duration_seconds: 20, started_by: collection_gap, ended_by: margin_closed, is_censored: false, snapshots_open: 2}
+        - {product_id: B, started_at: "2026-09-21 00:02:20", last_open_at: "2026-09-21 00:02:20", closed_at: null, duration_seconds: 0, started_by: margin_opened, ended_by: data_end, is_censored: true, snapshots_open: 1}
+
+  - name: episodes_sum_exact_seconds_as_milliseconds
+    description: >
+      D is open across two midnights, so three runs make one episode. Their exact seconds,
+      0.1, 0.2 and 0.3, are exactly 0.6, but added as float seconds in that order they come
+      to 0.6000000000000001, and BigQuery chooses the order. Each run's seconds are whole
+      milliseconds, so they are summed as milliseconds and divided once.
+    model: gold_margin_episodes
+    given:
+      - input: ref('int_margin_runs')
+        rows:
+          - {product_id: D, run_start_at: "2026-09-19 23:59:20", run_end_at: "2026-09-19 23:59:40", is_open: true, snapshots: 2, instant_buys_exact: 1, instant_buys_exact_seconds: 0.1, instant_sells_exact: 1, instant_sells_exact_seconds: 0.1, tax_basis: reviewed, dt: "2026-09-19"}
+          - {product_id: D, run_start_at: "2026-09-20 00:00:00", run_end_at: "2026-09-20 23:59:40", is_open: true, snapshots: 4320, instant_buys_exact: 1, instant_buys_exact_seconds: 0.2, instant_sells_exact: 1, instant_sells_exact_seconds: 0.2, tax_basis: reviewed, dt: "2026-09-20"}
+          - {product_id: D, run_start_at: "2026-09-21 00:00:00", run_end_at: "2026-09-21 00:00:20", is_open: true, snapshots: 2, instant_buys_exact: 1, instant_buys_exact_seconds: 0.3, instant_sells_exact: 1, instant_sells_exact_seconds: 0.3, tax_basis: reviewed, dt: "2026-09-21"}
+    expect:
+      rows:
+        - {product_id: D, snapshots_open: 4324, instant_buys_exact: 3, instant_buys_exact_seconds: 0.6, instant_sells_exact: 3, instant_sells_exact_seconds: 0.6}
