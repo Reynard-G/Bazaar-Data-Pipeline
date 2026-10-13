@@ -90,10 +90,34 @@
       }
     },
     {
+      "id": 16,
+      "type": "stat",
+      "title": "Tax in force now",
+      "description": "The Bazaar tax on a sale in force now, with the mayor, as of the last dbt run, at Bazaar Flipper level 1 (the dbt variable bazaar_flipper_level). Derpy quadruples it. Assumed: the perks in office are not yet reviewed in the perk_effects seed, so no multiplier is applied.",
+      "gridPos": {"x": 4, "y": 0, "w": 6, "h": 4},
+      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT FORMAT('%s%% · Mayor %s · %s', FORMAT('%.4g', bazaar_tax_rate * 100), COALESCE(mayor_name, 'unknown'), IF(tax_basis = 'reviewed', 'reviewed', 'assumed')) AS tax_in_force\nFROM `gold.int_trading_regime`\nWHERE valid_to IS NULL"
+        }
+      ],
+      "options": {
+        "reduceOptions": {"calcs": ["lastNotNull"], "fields": "/.*/", "values": false},
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
       "id": 2,
       "type": "text",
       "title": "Reading this dashboard",
-      "gridPos": {"x": 4, "y": 0, "w": 20, "h": 4},
+      "gridPos": {"x": 10, "y": 0, "w": 14, "h": 4},
       "options": {
         "mode": "markdown",
         "content": "Top of book per 20-second snapshot. Times show in the dashboard's time zone, your browser's unless changed under the time picker's *Change time settings*, which moves the heatmaps too; buckets and gold days are UTC hours and days. An empty side is a gap, never 0. **Volume** comes from the change in Hypixel's weekly totals: green is exact; orange is a lower bound, where a roll-off window or a collection gap of 30 minutes or more overlaps the bucket, so at least that much traded. Hourly and daily buckets always contain a roll-off window, so their volume is always a lower bound."
