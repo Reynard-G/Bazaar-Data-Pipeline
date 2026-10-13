@@ -38,6 +38,9 @@ vars:
   # A margin is open while net_margin_pct after tax exceeds this. Episodes record every margin
   # positive after tax; rankings apply stricter thresholds (design doc 3.3.7).
   episode_min_margin_pct: 0
+  # The priors learn from the episodes that started this many days before their as-of date
+  # (design doc 3.3.8).
+  priors_window_days: 30
   # A product whose slower side trades less than this in a week is thin and left out of the
   # rankings: 10 an hour (Reynard, 2026-10-02).
   thin_demand_per_week: 1680
