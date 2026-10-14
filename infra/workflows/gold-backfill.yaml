@@ -1,0 +1,123 @@
+# Backfill (spec docs/superpowers/specs/2026-10-13-phase5-nightly-and-backfill-design.md): rebuild
+# gold from start to end, and silver first if asked. The eight models that read only their own day
+# run four days at a time; everything else reads earlier days, so it runs in date order after them.
+# Cautious selection runs each test only once all its parents are built for the day (2026-10-13).
+main:
+  params: [input]
+  steps:
+    - read_input:
+        assign:
+          - start: ${input.start}
+          - end: ${input.end}
+          - rebuild_silver: ${default(map.get(input, "rebuild_silver"), false)}
+          - target: ${default(map.get(input, "target"), "prod")}
+          - first: ${time.parse(input.start + "T00:00:00Z")}
+          - last: ${time.parse(input.end + "T00:00:00Z")}
+          - today: ${time.parse(text.substring(time.format(sys.now()), 0, 10) + "T00:00:00Z")}
+          - same_day_models: "int_weekly_total_resets int_rolloff_windows int_traded_volume int_top_of_book_hourly int_margin_runs gold_quote_candles_1m gold_quote_candles_1h gold_quote_candles_1d"
+          - days: []
+    - refuse_bad_input:
+        switch:
+          - condition: ${first > last}
+            raise: '${"Refused: start " + start + " is after end " + end}'
+          - condition: ${last >= today}
+            raise: '${"Refused: end " + end + " is today or later; only complete UTC days can be built"}'
+          - condition: ${(last - first) / 86400 + 1 > 31}
+            raise: "Refused: more than 31 days; run longer ranges in pieces"
+          - condition: ${target != "prod" and target != "dev"}
+            raise: '${"Refused: target must be prod or dev, got " + target}'
+          - condition: ${target == "dev" and rebuild_silver}
+            raise: "Refused: silver has no dev copy, so rebuild_silver needs target prod"
+    - list_days:
+        for:
+          value: offset
+          range: ${[0, int((last - first) / 86400)]}
+          steps:
+            - add_day:
+                assign:
+                  - days: ${list.concat(days, text.substring(time.format(first + offset * 86400), 0, 10))}
+    - silver:
+        switch:
+          - condition: ${rebuild_silver}
+            steps:
+              - silver_days:
+                  parallel:
+                    concurrency_limit: 4
+                    for:
+                      value: day
+                      in: ${days}
+                      steps:
+                        - silver_day:
+                            call: run_job
+                            args:
+                              job: bazaar-silver
+                              label: ${"silver " + day}
+                              job_args: ${["--lake=/lake", "--date=" + day]}
+    - prep:
+        call: run_job
+        args:
+          job: bazaar-dbt
+          label: ${"prep " + end}
+          job_args: '${["build", "--target", target, "--exclude", "test_type:unit", "--indirect-selection", "cautious", "--select", "path:models/staging int_trading_regime", "--vars", "{day: \"" + end + "\"}"]}'
+    - phase_a:
+        parallel:
+          concurrency_limit: 4
+          for:
+            value: day
+            in: ${days}
+            steps:
+              - phase_a_day:
+                  call: run_job
+                  args:
+                    job: bazaar-dbt
+                    label: ${"phase A " + day}
+                    job_args: '${["build", "--target", target, "--exclude", "test_type:unit", "--indirect-selection", "cautious", "--select", same_day_models, "--vars", "{day: \"" + day + "\"}"]}'
+    - phase_b:
+        for:
+          value: day
+          in: ${days}
+          steps:
+            - phase_b_day:
+                call: run_job
+                args:
+                  job: bazaar-dbt
+                  label: ${"phase B " + day}
+                  job_args: '${["build", "--target", target, "--exclude", "test_type:unit " + same_day_models, "--indirect-selection", "cautious", "--vars", "{day: \"" + day + "\"}"]}'
+    # The rankings and patterns describe the last day built, so an old range ends with the newest
+    # day rebuilt. Dev holds only the range, so this is prod only.
+    - newest_day:
+        switch:
+          - condition: ${target == "prod" and last < today - 86400}
+            steps:
+              - phase_b_yesterday:
+                  call: run_job
+                  args:
+                    job: bazaar-dbt
+                    label: ${"phase B newest " + text.substring(time.format(today - 86400), 0, 10)}
+                    job_args: '${["build", "--target", "prod", "--exclude", "test_type:unit " + same_day_models, "--indirect-selection", "cautious", "--vars", "{day: \"" + text.substring(time.format(today - 86400), 0, 10) + "\"}"]}'
+    - done:
+        return: ${days}
+
+# Runs one execution of a Cloud Run job and waits for it, naming the day and phase if it fails.
+run_job:
+  params: [job, label, job_args]
+  steps:
+    - run:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.run
+          args:
+            name: ${"projects/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/locations/us-central1/jobs/" + job}
+            body:
+              overrides:
+                containerOverrides:
+                  - args: ${job_args}
+            connector_params:
+              timeout: 3600
+          result: execution
+        except:
+          as: error
+          steps:
+            - name_the_failure:
+                raise: '${label + " failed: " + json.encode_to_string(error)}'
+    - finished:
+        return: ${execution.name}

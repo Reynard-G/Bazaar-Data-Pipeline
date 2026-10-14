@@ -1,0 +1,56 @@
+# Nightly build (spec docs/superpowers/specs/2026-10-13-phase5-nightly-and-backfill-design.md):
+# silver for one day, then gold for the same day. The day is yesterday in UTC unless given, and
+# is computed once, so a rerun or a run past midnight cannot build two different days.
+main:
+  params: [input]
+  steps:
+    - pick_day:
+        assign:
+          - day: ${text.substring(time.format(sys.now() - 86400), 0, 10)}
+    # Two conditions, not one "and": a run started with no argument has a null input, and
+    # "day" in null would fail.
+    - given_day:
+        switch:
+          - condition: ${input == null}
+            next: silver
+          - condition: ${"day" in input}
+            assign:
+              - day: ${input.day}
+    - silver:
+        call: run_job
+        args:
+          job: bazaar-silver
+          label: ${"silver " + day}
+          job_args: ${["--lake=/lake", "--date=" + day]}
+    - gold:
+        call: run_job
+        args:
+          job: bazaar-dbt
+          label: ${"gold " + day}
+          job_args: '${["build", "--target", "prod", "--exclude", "test_type:unit", "--vars", "{day: \"" + day + "\"}"]}'
+    - done:
+        return: ${day}
+
+# Runs one execution of a Cloud Run job and waits for it, naming the day and step if it fails.
+run_job:
+  params: [job, label, job_args]
+  steps:
+    - run:
+        try:
+          call: googleapis.run.v2.projects.locations.jobs.run
+          args:
+            name: ${"projects/" + sys.get_env("GOOGLE_CLOUD_PROJECT_ID") + "/locations/us-central1/jobs/" + job}
+            body:
+              overrides:
+                containerOverrides:
+                  - args: ${job_args}
+            connector_params:
+              timeout: 3600
+          result: execution
+        except:
+          as: error
+          steps:
+            - name_the_failure:
+                raise: '${label + " failed: " + json.encode_to_string(error)}'
+    - finished:
+        return: ${execution.name}
