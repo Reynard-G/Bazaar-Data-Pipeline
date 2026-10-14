@@ -13,6 +13,11 @@ models:
       - name: is_guarded
         description: Above the popup band, below the dump band, or thin; unknown demand counts as thin. Rankings leave these rows out.
         data_tests: [not_null]
+      - name: book_change_24h_pct
+        description: >
+          The smaller of buy_change_24h_pct and sell_change_24h_pct in size, with their common
+          sign; NULL when the sides moved apart or one did not move. The Movers panel ranks by
+          its size.
       - name: tax_basis
         data_tests:
           - accepted_values:

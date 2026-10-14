@@ -347,3 +347,60 @@ unit_tests:
       rows:
         - {product_id: RESET_CLOSE, close_at: "2026-09-28 12:59:40", best_buy_close: 1001, instant_buys_7d: 16800, instant_sells_7d: 8400, is_thin: false, is_guarded: false}
         - {product_id: RESET_ONLY, close_at: "2026-09-28 12:59:40", best_buy_close: 1000, instant_buys_7d: null, instant_sells_7d: null, is_thin: null, is_guarded: true}
+
+  - name: hourly_book_change_needs_both_sides_to_move_together
+    description: >
+      Ported from top_movers (Reynard, 2026-10-05): a whole-book move is the buy order and the
+      sell offer moving the same way since the same hour a day earlier, scored by the side
+      that moved less. BOTH_UP and BOTH_DOWN moved together; APART's sides moved apart, a
+      blown-out spread; ONE_SIDE's buy order did not move; NO_HISTORY has no candle a day
+      earlier. THIN is guarded but still gets the columns, since the dashboard does the
+      filtering. The decoy candle an hour off is ignored.
+    model: gold_product_hourly
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('gold_quote_candles_1h')
+        rows:
+          - {product_id: BOTH_UP, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-27"}
+          - {product_id: BOTH_UP, bucket_start: "2026-09-27 11:00:00", best_buy_close: 1, best_sell_close: 1, best_sell_high: 1, best_sell_low: 1, dt: "2026-09-27"}
+          - {product_id: BOTH_UP, bucket_start: "2026-09-28 12:00:00", best_buy_close: 15, best_sell_close: 24, best_sell_high: 24, best_sell_low: 24, dt: "2026-09-28"}
+          - {product_id: BOTH_DOWN, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-27"}
+          - {product_id: BOTH_DOWN, bucket_start: "2026-09-28 12:00:00", best_buy_close: 7.5, best_sell_close: 6, best_sell_high: 6, best_sell_low: 6, dt: "2026-09-28"}
+          - {product_id: APART, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-27"}
+          - {product_id: APART, bucket_start: "2026-09-28 12:00:00", best_buy_close: 5, best_sell_close: 36, best_sell_high: 36, best_sell_low: 36, dt: "2026-09-28"}
+          - {product_id: ONE_SIDE, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-27"}
+          - {product_id: ONE_SIDE, bucket_start: "2026-09-28 12:00:00", best_buy_close: 10, best_sell_close: 18, best_sell_high: 18, best_sell_low: 18, dt: "2026-09-28"}
+          - {product_id: NO_HISTORY, bucket_start: "2026-09-28 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-28"}
+          - {product_id: THIN, bucket_start: "2026-09-27 12:00:00", best_buy_close: 10, best_sell_close: 12, best_sell_high: 12, best_sell_low: 12, dt: "2026-09-27"}
+          - {product_id: THIN, bucket_start: "2026-09-28 12:00:00", best_buy_close: 20, best_sell_close: 24, best_sell_high: 24, best_sell_low: 24, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: BOTH_UP, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 15, best_sell_price: 24, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: BOTH_DOWN, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 7.5, best_sell_price: 6, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: APART, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 5, best_sell_price: 36, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: ONE_SIDE, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 10, best_sell_price: 18, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: NO_HISTORY, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 10, best_sell_price: 12, is_crossed: false, quick_buy_moving_week: 16800, quick_sell_moving_week: 16800, dt: "2026-09-28"}
+          - {product_id: THIN, source_timestamp: "2026-09-28 12:59:40", best_buy_price: 20, best_sell_price: 24, is_crossed: false, quick_buy_moving_week: 100, quick_sell_moving_week: 100, dt: "2026-09-28"}
+      - input: ref('int_traded_volume')
+        rows: []
+      - input: ref('int_top_of_book_hourly')
+        rows: []
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-24 19:15:00", valid_to: null, bazaar_tax_rate: 0.0125, tax_basis: reviewed}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+          - {rule_name: instant_buy_confirm_above_average, value: 2, valid_from: "2024-07-09", valid_to: null}
+          - {rule_name: instant_sell_confirm_below_average, value: 0.5, valid_from: "2024-07-09", valid_to: null}
+      - input: ref('int_weekly_total_resets')
+        rows: []
+    expect:
+      rows:
+        - {product_id: BOTH_UP, buy_change_24h_pct: 0.5, sell_change_24h_pct: 1.0, book_change_24h_pct: 0.5, is_thin: false}
+        - {product_id: BOTH_DOWN, buy_change_24h_pct: -0.25, sell_change_24h_pct: -0.5, book_change_24h_pct: -0.25, is_thin: false}
+        - {product_id: APART, buy_change_24h_pct: -0.5, sell_change_24h_pct: 2.0, book_change_24h_pct: null, is_thin: false}
+        - {product_id: ONE_SIDE, buy_change_24h_pct: 0.0, sell_change_24h_pct: 0.5, book_change_24h_pct: null, is_thin: false}
+        - {product_id: NO_HISTORY, buy_change_24h_pct: null, sell_change_24h_pct: null, book_change_24h_pct: null, is_thin: false}
+        - {product_id: THIN, buy_change_24h_pct: 1.0, sell_change_24h_pct: 1.0, book_change_24h_pct: 1.0, is_thin: true}

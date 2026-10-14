@@ -110,6 +110,8 @@ measures AS (
     closes.mid_price_close,
     SAFE_DIVIDE(closes.mid_price_close, hour_ago.mid_price_close) - 1 AS mid_change_1h_pct,
     SAFE_DIVIDE(closes.mid_price_close, day_ago.mid_price_close) - 1 AS mid_change_24h_pct,
+    SAFE_DIVIDE(closes.best_buy_close, day_ago.best_buy_close) - 1 AS buy_change_24h_pct,
+    SAFE_DIVIDE(closes.best_sell_close, day_ago.best_sell_close) - 1 AS sell_change_24h_pct,
     SAFE_DIVIDE(closes.mid_price_close, week_ago.mid_price_close) - 1 AS mid_change_7d_pct,
     -- Of the best sell offer, the price an instant buyer pays.
     SAFE_DIVIDE(candle.best_sell_high - candle.best_sell_low, candle.best_sell_low) AS high_low_range_pct,
@@ -162,6 +164,14 @@ measures AS (
 margins AS (
   SELECT
     *,
+    -- A whole-book move (Reynard, 2026-10-05): both sides moved the same way, scored by the
+    -- side that moved less. The mid is not the score, since one side jumping alone or a
+    -- spread blowing out moves it as much as a real move.
+    IF(
+      SIGN(buy_change_24h_pct) = SIGN(sell_change_24h_pct) AND SIGN(buy_change_24h_pct) != 0,
+      SIGN(buy_change_24h_pct) * LEAST(ABS(buy_change_24h_pct), ABS(sell_change_24h_pct)),
+      NULL
+    ) AS book_change_24h_pct,
     best_sell_close * (1 - tax.bazaar_tax_rate) - best_buy_close AS net_margin_coins,
     SAFE_DIVIDE(best_sell_close, avg_price_7d) AS sell_vs_avg_7d,
     SAFE_DIVIDE(best_buy_close, avg_price_7d) AS buy_vs_avg_7d,
@@ -186,6 +196,9 @@ SELECT
   mid_price_close,
   mid_change_1h_pct,
   mid_change_24h_pct,
+  buy_change_24h_pct,
+  sell_change_24h_pct,
+  book_change_24h_pct,
   mid_change_7d_pct,
   high_low_range_pct,
   tax.bazaar_tax_rate,
