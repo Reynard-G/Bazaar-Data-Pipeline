@@ -9,7 +9,7 @@ FROM (
 ) AS quotes
 CROSS JOIN (
   SELECT SUM(snapshots) AS run_snapshots
-  FROM {{ ref('int_margin_runs') }}
+  FROM {{ ref('fct_margin_runs') }}
   WHERE dt = {{ run_day() }}
 ) AS runs
 WHERE quotes.usable_quotes IS DISTINCT FROM runs.run_snapshots

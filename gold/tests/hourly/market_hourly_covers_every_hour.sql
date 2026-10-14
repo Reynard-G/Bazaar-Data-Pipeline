@@ -1,13 +1,13 @@
--- One market row for every hour gold_product_hourly holds, and none other.
+-- One market row for every hour fct_product_hourly holds, and none other.
 WITH product_hours AS (
   SELECT DISTINCT hour_start
-  FROM {{ ref('gold_product_hourly') }}
+  FROM {{ ref('fct_product_hourly') }}
   WHERE dt = {{ run_day() }}
 ),
 
 market_hours AS (
   SELECT hour_start
-  FROM {{ ref('gold_market_hourly') }}
+  FROM {{ ref('fct_market_hourly') }}
   WHERE dt = {{ run_day() }}
 )
 

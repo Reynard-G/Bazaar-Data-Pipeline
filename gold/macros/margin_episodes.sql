@@ -1,12 +1,12 @@
 {#
-    Margin episodes (design doc 3.3.7, ADR-027): the open runs of int_margin_runs, joined
+    Margin episodes (design doc 3.3.7, ADR-027): the open runs of fct_margin_runs, joined
     across midnight when no more than max_bridge_seconds separate one run's last snapshot
     from the next run's first. Within a day two open runs are always separated by a closed
     run or a longer gap, so only midnight joins them. How an episode started and ended is
     read from the runs either side of it. Facts only: consumers decide viability.
 
-    from_day and before_day, SQL DATE expressions, bound the runs read. gold_margin_episodes
-    reads every day. gold_product_priors reads only the days before its as-of date, so each
+    from_day and before_day, SQL DATE expressions, bound the runs read. fct_margin_episodes
+    reads every day. product_priors reads only the days before its as-of date, so each
     episode is what was known at that midnight: one still open then ends as data_end at its
     last open snapshot, and its volume counts only the runs read.
 #}
@@ -18,7 +18,7 @@ WITH neighbours AS (
     LAG(is_open) OVER by_time AS previous_is_open,
     TIMESTAMP_DIFF(LEAD(run_start_at) OVER by_time, run_end_at, MILLISECOND) AS gap_after_ms,
     LEAD(run_start_at) OVER by_time AS next_run_start_at
-  FROM {{ ref('int_margin_runs') }}
+  FROM {{ ref('fct_margin_runs') }}
   WHERE TRUE
     {%- if from_day is not none %}
     AND dt >= {{ from_day }}

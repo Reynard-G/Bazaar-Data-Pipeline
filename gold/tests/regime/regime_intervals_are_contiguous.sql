@@ -6,7 +6,7 @@ FROM (
     valid_from,
     valid_to,
     LEAD(valid_from) OVER (ORDER BY valid_from) AS next_valid_from
-  FROM {{ ref('int_trading_regime') }}
+  FROM {{ ref('dim_trading_regime') }}
 )
 WHERE valid_from >= valid_to
   OR (next_valid_from IS NULL AND valid_to IS NOT NULL)

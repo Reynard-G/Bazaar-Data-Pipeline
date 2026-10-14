@@ -1,0 +1,91 @@
+models:
+  - name: fct_quote_candles_1m
+    description: >
+      One-minute candles per product: OHLC of the best buy order and the best sell offer
+      (empty sides skipped, so NULL when empty all minute; crossed snapshots left out of prices
+      and counted), the volume traded with its basis, and the product's and the market's
+      snapshot counts, which tell a thin candle from a collection gap. No VWAP. Design doc 3.3.5.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
+    columns:
+      - name: instant_buy_volume_basis
+        description: >
+          unknown when no interval in the bucket is known (the volume is NULL); exact when all
+          are exact; otherwise lower_bound, the sum of the known intervals.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['exact', 'lower_bound', 'unknown']
+      - name: instant_sell_volume_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['exact', 'lower_bound', 'unknown']
+      - name: sample_count
+        data_tests: [not_null]
+  - name: fct_quote_candles_1h
+    description: Hourly candles rolled up from fct_quote_candles_1m, with the same columns. Design doc 3.3.5.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
+  - name: fct_quote_candles_1d
+    description: Daily candles rolled up from fct_quote_candles_1m, with the same columns. Design doc 3.3.5.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(bucket_start AS STRING))"
+    columns:
+      - name: product_id
+        description: Every product traded on the day has a display name in dim_products.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+  - name: fct_product_hourly
+    description: >
+      One row per product and hour: closing prices and mid with their changes, the net margin
+      after the tax at the hour's last snapshot, demand from Hypixel's weekly totals, the
+      hour's exact volume with an hourly estimate, the buyout guard, and top-of-book
+      competition. Percentages are fractions. Design doc 3.3.6 and 3.3.11.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(hour_start AS STRING))"
+    columns:
+      - name: is_guarded
+        description: Above the popup band, below the dump band, or thin; unknown demand counts as thin. Dashboards hide these rows unless asked.
+        data_tests: [not_null]
+      - name: book_change_24h_pct
+        description: >
+          The smaller of buy_change_24h_pct and sell_change_24h_pct in size, with their common
+          sign; NULL when the sides moved apart or one did not move. The Movers panel ranks by
+          its size.
+      - name: tax_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['reviewed', 'assumed_base']
+      - name: margin_coins_per_hour
+        description: >
+          net_margin_coins x the slower side's weekly total / 168, at most one order of
+          max_units_per_order: coins an hour if every unit of the slower side went through
+          this flip.
+  - name: fct_market_hourly
+    description: >
+      The market as a whole, one row per hour: products listed, priced and unguarded, the
+      median net margin of the unguarded, and notional instant buys and sells. Design doc 3.3.15.
+    columns:
+      - name: hour_start
+        data_tests: [unique, not_null]
+      - name: median_net_margin_pct
+        description: Median net margin of the products not guarded, the ones the dashboards show by default.
+      - name: instant_buys_notional
+        description: >
+          Sum over products of instant_buys_per_hour_estimate x avg_price_7d: an activity index
+          in coins at average prices, not coins that changed hands.
+      - name: instant_buys_notional_products
+        description: Products with both an estimate and an average, the ones instant_buys_notional covers.

@@ -1,7 +1,7 @@
 -- Survival is a probability that never rises with duration (design doc 3.3.10).
 {%- set steps = survival_steps() %}
 SELECT product_id, margin_band
-FROM {{ ref('gold_product_priors') }}
+FROM {{ ref('product_priors') }}
 WHERE dt = {{ run_day() }}
   AND NOT (
     survival_0s <= 1

@@ -1,0 +1,68 @@
+models:
+  - name: fct_margin_runs
+    description: >
+      Every run of one margin state, open or closed, per product within a day. A run breaks
+      on a change of state, on a gap of more than max_bridge_seconds between usable (uncrossed)
+      snapshots, and at midnight. Open means net_margin_pct after the tax in force exceeds
+      episode_min_margin_pct; an empty side is closed. fct_margin_episodes joins the open runs
+      across midnight. Design doc 3.3.7, ADR-027.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(product_id, '|', CAST(run_start_at AS STRING))"
+    columns:
+      - name: is_open
+        data_tests: [not_null]
+      - name: snapshots
+        description: Usable snapshots in the run; a crossed snapshot is skipped and counts in none.
+        data_tests: [not_null]
+      - name: instant_buys_exact
+        description: >
+          Instant buys in the run's exact intervals, those ending after its first snapshot and
+          at or before its last; NULL when none is exact. instant_buys_exact_seconds is the
+          time they cover.
+      - name: tax_basis
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['reviewed', 'assumed_base']
+  - name: product_priors
+    description: >
+      Point-in-time priors (design doc 3.3.8, ADR-028): per product and band of margin at
+      open, how long the margins seen opening in the priors_window_days before dt lasted, as
+      known at dt's midnight. Kaplan-Meier survival, so censored episodes count as lasting at
+      least their duration. dt is the as-of date. The flip mart reads the row for DATE(t).
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(CAST(dt AS STRING), '|', product_id, '|', margin_band)"
+    columns:
+      - name: margin_band
+        description: The episode's net_margin_pct_at_open, banded by the margin_band macro.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['0-1%', '1-3%', '3-10%', '10%+']
+      - name: episodes
+        description: Episodes seen opening in the window, censored or not.
+        data_tests: [not_null]
+      - name: median_duration_seconds
+        description: The Kaplan-Meier median; NULL when survival never falls to 0.5 among the closings seen.
+      - name: instant_buys_per_hour
+        description: Exact instant buys per hour over the episodes' exact intervals before midnight; NULL under volume_estimate_min_seconds of coverage.
+  - name: flips_hourly
+    description: >
+      The flips at every hour's start (spec 2026-10-14): flips_at_instants at 00:00 to 23:00 UTC of
+      dt, every open flip with its guard flags. rank orders the unguarded flips with positive
+      coins per hour at each as_of; guarded rows have none. Dashboard A reads it; exact instants
+      stay with flips_as_of.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(CAST(as_of AS STRING), '|', product_id)"
+    columns:
+      - name: as_of
+        data_tests: [not_null]
+      - name: is_guarded
+        data_tests: [not_null]

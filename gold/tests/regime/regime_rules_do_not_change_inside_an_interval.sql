@@ -12,7 +12,7 @@ WITH rule_changes AS (
     AND rule_name IN ('bazaar_tax_rate', 'bazaar_flipper_tax_reduction_per_level', 'npc_buy_limit_per_item_per_merchant')
 )
 SELECT regime.valid_from, regime.valid_to, rule_changes.rule_name, rule_changes.changed_at
-FROM {{ ref('int_trading_regime') }} AS regime
+FROM {{ ref('dim_trading_regime') }} AS regime
 CROSS JOIN rule_changes
 WHERE rule_changes.changed_at > regime.valid_from
   AND (regime.valid_to IS NULL OR rule_changes.changed_at < regime.valid_to)

@@ -5,6 +5,6 @@
 -- publication in the next minute on most days. More than 4 means a change of cadence or
 -- duplicate publications.
 SELECT product_id, bucket_start, sample_count
-FROM {{ ref('gold_quote_candles_1m') }}
+FROM {{ ref('fct_quote_candles_1m') }}
 WHERE dt = {{ run_day() }}
   AND sample_count > 4

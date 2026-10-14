@@ -1,0 +1,36 @@
+models:
+  - name: fct_margin_episodes
+    description: >
+      Margin episodes: the open runs of fct_margin_runs, joined across midnight when no more
+      than max_bridge_seconds separate them. Facts only; consumers decide viability. Design
+      doc 3.3.7, ADR-027.
+    columns:
+      - name: episode_id
+        description: Hex MD5 of product_id and started_at; a string, since an INT64 hash loses digits in JavaScript.
+        data_tests: [unique, not_null]
+      - name: closed_at
+        description: The first usable snapshot seen closed; NULL unless ended_by is margin_closed.
+      - name: duration_seconds
+        description: >
+          last_open_at - started_at, the time seen open. A minimum when is_censored, or when
+          started_by is not margin_opened, since the true start was not observed.
+      - name: started_by
+        description: margin_opened (a closed run within max_bridge_seconds before), collection_gap (any run further away) or data_start (no earlier run).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['margin_opened', 'collection_gap', 'data_start']
+      - name: ended_by
+        description: margin_closed (a closed run within max_bridge_seconds after), collection_gap (any run further away) or data_end (no later run yet).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['margin_closed', 'collection_gap', 'data_end']
+  - name: flips_as_of
+    description: >
+      The best flips as of any instant (design doc 3.3.9, ADR-028), a table function:
+      SELECT * FROM gold.flips_as_of(TIMESTAMP '2026-10-04 12:00:00+00'). Every open,
+      unguarded flip at that instant, ranked by coins per hour, with how long it has been
+      open and its chance of lasting 180 s. Reads one day of quotes, about 0.44 GiB a call.

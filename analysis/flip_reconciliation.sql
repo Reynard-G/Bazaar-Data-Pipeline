@@ -1,5 +1,5 @@
 -- Reconciliation (design doc 3.3.10): one flip at one past instant, computed by hand from
--- the quotes, the regime and the hourly table, against flip_mart_as_of. Every *_matches
+-- the quotes, the regime and the hourly table, against flips_as_of. Every *_matches
 -- column should read true. Choose an instant outside the day's first hour whose episode
 -- opened that day with no collection gap since, so the day's quotes alone place its start.
 -- Run: bq query --location=us-central1 --use_legacy_sql=false < analysis/flip_reconciliation.sql
@@ -12,7 +12,7 @@ WITH quotes AS (
     quote.best_buy_price,
     quote.best_sell_price * (1 - regime.bazaar_tax_rate) - quote.best_buy_price AS net_margin_coins
   FROM `staging.stg_quotes` AS quote
-  JOIN `gold.int_trading_regime` AS regime
+  JOIN `gold.dim_trading_regime` AS regime
     ON regime.valid_from <= quote.source_timestamp
     AND (regime.valid_to IS NULL OR quote.source_timestamp < regime.valid_to)
   WHERE quote.dt = DATE(t)
@@ -35,7 +35,7 @@ opened AS (
 
 demand AS (
   SELECT LEAST(instant_buys_7d, instant_sells_7d) / 168 AS per_hour
-  FROM `gold.gold_product_hourly`
+  FROM `gold.fct_product_hourly`
   WHERE dt = DATE(t)
     AND product_id = product
     AND hour_start = TIMESTAMP_SUB(TIMESTAMP_TRUNC(t, HOUR), INTERVAL 1 HOUR)
@@ -51,7 +51,7 @@ by_hand AS (
 ),
 
 mart AS (
-  SELECT * FROM `gold.flip_mart_as_of`(t) WHERE product_id = product
+  SELECT * FROM `gold.flips_as_of`(t) WHERE product_id = product
 )
 
 SELECT

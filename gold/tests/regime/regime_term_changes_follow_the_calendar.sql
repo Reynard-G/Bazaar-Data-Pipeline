@@ -8,7 +8,7 @@ FROM (
     election_year,
     boundary_source,
     LAG(election_year) OVER (ORDER BY valid_from) AS previous_election_year
-  FROM {{ ref('int_trading_regime') }}
+  FROM {{ ref('dim_trading_regime') }}
 )
 WHERE boundary_source = 'observed'
   AND election_year != previous_election_year

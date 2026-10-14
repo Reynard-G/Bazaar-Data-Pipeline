@@ -14,7 +14,7 @@ main:
           - first: ${time.parse(input.start + "T00:00:00Z")}
           - last: ${time.parse(input.end + "T00:00:00Z")}
           - today: ${time.parse(text.substring(time.format(sys.now()), 0, 10) + "T00:00:00Z")}
-          - same_day_models: "int_weekly_total_resets int_rolloff_windows int_traded_volume int_top_of_book_hourly int_margin_runs gold_quote_candles_1m gold_quote_candles_1h gold_quote_candles_1d"
+          - same_day_models: "int_weekly_total_resets int_rolloff_windows int_traded_volume int_top_of_book_hourly fct_margin_runs fct_quote_candles_1m fct_quote_candles_1h fct_quote_candles_1d"
           - days: []
     - refuse_bad_input:
         switch:
@@ -58,7 +58,7 @@ main:
         args:
           job: bazaar-dbt
           label: ${"prep " + end}
-          job_args: '${["build", "--target", target, "--exclude", "test_type:unit", "--indirect-selection", "cautious", "--select", "path:models/staging int_trading_regime", "--vars", "{day: \"" + end + "\"}"]}'
+          job_args: '${["build", "--target", target, "--exclude", "test_type:unit", "--indirect-selection", "cautious", "--select", "path:models/staging dim_trading_regime", "--vars", "{day: \"" + end + "\"}"]}'
     - phase_a:
         parallel:
           concurrency_limit: 4

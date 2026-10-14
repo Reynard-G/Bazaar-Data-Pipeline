@@ -13,22 +13,22 @@ DECLARE relations ARRAY<STRUCT<name STRING, key_columns ARRAY<STRING>, kind STRI
   ('int_rolloff_windows', ['window_start'], 'daily'),
   ('int_traded_volume', ['product_id', 'source_timestamp'], 'daily'),
   ('int_top_of_book_hourly', ['product_id', 'hour_start'], 'daily'),
-  ('int_margin_runs', ['product_id', 'run_start_at'], 'daily'),
-  ('gold_quote_candles_1m', ['product_id', 'bucket_start'], 'daily'),
-  ('gold_quote_candles_1h', ['product_id', 'bucket_start'], 'daily'),
-  ('gold_quote_candles_1d', ['product_id', 'bucket_start'], 'daily'),
-  ('gold_product_hourly', ['product_id', 'hour_start'], 'daily'),
-  ('gold_market_hourly', ['hour_start'], 'daily'),
-  ('gold_product_priors', ['product_id', 'margin_band'], 'daily'),
-  ('int_trading_regime', ['valid_from'], 'table'),
-  ('gold_products', ['product_id'], 'table'),
-  ('gold_product_patterns', ['product_id', 'day_group', 'hour_of_day'], 'table'),
+  ('fct_margin_runs', ['product_id', 'run_start_at'], 'daily'),
+  ('fct_quote_candles_1m', ['product_id', 'bucket_start'], 'daily'),
+  ('fct_quote_candles_1h', ['product_id', 'bucket_start'], 'daily'),
+  ('fct_quote_candles_1d', ['product_id', 'bucket_start'], 'daily'),
+  ('fct_product_hourly', ['product_id', 'hour_start'], 'daily'),
+  ('fct_market_hourly', ['hour_start'], 'daily'),
+  ('product_priors', ['product_id', 'margin_band'], 'daily'),
+  ('dim_trading_regime', ['valid_from'], 'table'),
+  ('dim_products', ['product_id'], 'table'),
+  ('product_patterns', ['product_id', 'day_group', 'hour_of_day'], 'table'),
   ('top_margin_pct', ['product_id'], 'table'),
   ('top_margin_coins', ['product_id'], 'table'),
   ('top_margin_x_demand', ['product_id'], 'table'),
   ('top_demand', ['product_id'], 'table'),
   ('top_movers', ['product_id'], 'table'),
-  ('gold_margin_episodes', ['episode_id'], 'view')
+  ('fct_margin_episodes', ['episode_id'], 'view')
 ];
 DECLARE day_filter STRING;
 DECLARE join_on STRING;

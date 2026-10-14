@@ -5,13 +5,13 @@ WITH minutes AS (
     SUM(sample_count) AS sample_count,
     SUM(instant_buy_volume) AS instant_buy_volume,
     SUM(instant_sell_volume) AS instant_sell_volume
-  FROM {{ ref('gold_quote_candles_1m') }}
+  FROM {{ ref('fct_quote_candles_1m') }}
   WHERE dt = {{ run_day() }}
   GROUP BY product_id
 ),
 days AS (
   SELECT product_id, sample_count, instant_buy_volume, instant_sell_volume
-  FROM {{ ref('gold_quote_candles_1d') }}
+  FROM {{ ref('fct_quote_candles_1d') }}
   WHERE dt = {{ run_day() }}
 )
 SELECT product_id

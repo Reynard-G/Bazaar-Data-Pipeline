@@ -1,13 +1,13 @@
 -- Each date has one weekday, so an 'ALL' cell holds exactly the days of its weekday cells.
 WITH every_day AS (
   SELECT product_id, hour_of_day, days_observed
-  FROM {{ ref('gold_product_patterns') }}
+  FROM {{ ref('product_patterns') }}
   WHERE day_group = 'ALL'
 ),
 
 weekdays AS (
   SELECT product_id, hour_of_day, SUM(days_observed) AS days_observed
-  FROM {{ ref('gold_product_patterns') }}
+  FROM {{ ref('product_patterns') }}
   WHERE day_group != 'ALL'
   GROUP BY product_id, hour_of_day
 )

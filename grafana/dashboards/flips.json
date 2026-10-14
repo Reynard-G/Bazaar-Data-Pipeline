@@ -1,7 +1,7 @@
 {
   "uid": "bazaar-flips",
   "title": "Bazaar: Flip Finder",
-  "description": "Dashboard A (design doc 3.4.1): the best flips at any past hour from gold_flips_hourly, and the five rankings of the newest gold day. Replaces the interim Rankings dashboard.",
+  "description": "Dashboard A (design doc 3.4.1): the best flips at any past hour from flips_hourly, and the five rankings of the newest gold day. Replaces the interim Rankings dashboard.",
   "tags": [
     "bazaar",
     "gold"
@@ -75,7 +75,7 @@
         "type": "grafana-bigquery-datasource",
         "uid": "bazaar-bigquery"
       },
-      "description": "The hour shown: the latest hour start at or before the end of the time picker. gold_flips_hourly is built nightly, so the newest is 23:00 yesterday.",
+      "description": "The hour shown: the latest hour start at or before the end of the time picker. flips_hourly is built nightly, so the newest is 23:00 yesterday.",
       "targets": [
         {
           "refId": "A",
@@ -86,7 +86,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.gold_flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo()) SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', as_of) AS as_of FROM instant"
+          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo()) SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', as_of) AS as_of FROM instant"
         }
       ],
       "options": {
@@ -126,7 +126,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.gold_flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo())\nSELECT\n  flips.rank,\n  flips.display_name,\n  flips.product_id,\n  flips.best_buy_price,\n  flips.best_sell_price,\n  flips.net_margin_pct,\n  flips.net_margin_coins,\n  flips.margin_coins_per_hour,\n  CONCAT(\n    IF(flips.elapsed_is_minimum, '≥ ', ''),\n    IF(flips.elapsed_seconds >= 3600,\n      FORMAT('%dh %02dm', DIV(CAST(flips.elapsed_seconds AS INT64), 3600), MOD(DIV(CAST(flips.elapsed_seconds AS INT64), 60), 60)),\n      FORMAT('%dm %02ds', DIV(CAST(flips.elapsed_seconds AS INT64), 60), MOD(CAST(flips.elapsed_seconds AS INT64), 60)))\n  ) AS open_for,\n  flips.chance_to_reach_180s,\n  flips.instant_buys_per_hour,\n  flips.instant_sells_per_hour,\n  LEAST(flips.instant_buys_7d, flips.instant_sells_7d) / 168 AS demand_per_hour,\n  flips.best_buy_amount,\n  flips.best_sell_amount,\n  CONCAT(FORMAT('%.4g%%', flips.bazaar_tax_rate * 100), IF(flips.tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  flips.is_guarded,\n  flips.is_above_popup_band,\n  flips.is_below_dump_band,\n  flips.is_thin\nFROM `gold.gold_flips_hourly` AS flips\nJOIN instant USING (as_of)\nWHERE flips.dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n  AND (IFNULL(SAFE_CAST(${show_guarded:sqlstring} AS BOOL), FALSE) OR NOT flips.is_guarded)\n  AND IFNULL(flips.net_margin_pct, 0) >= IFNULL(SAFE_CAST(${min_margin_pct:sqlstring} AS FLOAT64), 0) / 100\n  AND IFNULL(LEAST(flips.instant_buys_7d, flips.instant_sells_7d), 0) / 168 >= IFNULL(SAFE_CAST(${min_demand_per_hour:sqlstring} AS FLOAT64), 0)\nORDER BY flips.margin_coins_per_hour DESC, flips.product_id"
+          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo())\nSELECT\n  flips.rank,\n  flips.display_name,\n  flips.product_id,\n  flips.best_buy_price,\n  flips.best_sell_price,\n  flips.net_margin_pct,\n  flips.net_margin_coins,\n  flips.margin_coins_per_hour,\n  CONCAT(\n    IF(flips.elapsed_is_minimum, '≥ ', ''),\n    IF(flips.elapsed_seconds >= 3600,\n      FORMAT('%dh %02dm', DIV(CAST(flips.elapsed_seconds AS INT64), 3600), MOD(DIV(CAST(flips.elapsed_seconds AS INT64), 60), 60)),\n      FORMAT('%dm %02ds', DIV(CAST(flips.elapsed_seconds AS INT64), 60), MOD(CAST(flips.elapsed_seconds AS INT64), 60)))\n  ) AS open_for,\n  flips.chance_to_reach_180s,\n  flips.instant_buys_per_hour,\n  flips.instant_sells_per_hour,\n  LEAST(flips.instant_buys_7d, flips.instant_sells_7d) / 168 AS demand_per_hour,\n  flips.best_buy_amount,\n  flips.best_sell_amount,\n  CONCAT(FORMAT('%.4g%%', flips.bazaar_tax_rate * 100), IF(flips.tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  flips.is_guarded,\n  flips.is_above_popup_band,\n  flips.is_below_dump_band,\n  flips.is_thin\nFROM `gold.flips_hourly` AS flips\nJOIN instant USING (as_of)\nWHERE flips.dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n  AND (IFNULL(SAFE_CAST(${show_guarded:sqlstring} AS BOOL), FALSE) OR NOT flips.is_guarded)\n  AND IFNULL(flips.net_margin_pct, 0) >= IFNULL(SAFE_CAST(${min_margin_pct:sqlstring} AS FLOAT64), 0) / 100\n  AND IFNULL(LEAST(flips.instant_buys_7d, flips.instant_sells_7d), 0) / 168 >= IFNULL(SAFE_CAST(${min_demand_per_hour:sqlstring} AS FLOAT64), 0)\nORDER BY flips.margin_coins_per_hour DESC, flips.product_id"
         }
       ],
       "fieldConfig": {
