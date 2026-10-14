@@ -1,13 +1,13 @@
 -- Determinism (design doc 3.3.10): a gold day built twice from the same inputs must give the
 -- same rows. Run in dbt_dev only, as four steps:
 --   1. dbt build --vars '{day: "2026-09-21"}'
---   2. bq query --location=us-central1 --use_legacy_sql=false --parameter=step::snapshot < analysis/gold_determinism.sql
+--   2. bq query --location=us-central1 --use_legacy_sql=false --parameter=step::snapshot --parameter=day:DATE:2026-09-21 < analysis/gold_determinism.sql
 --   3. dbt build --vars '{day: "2026-09-21"}' again
---   4. bq query --location=us-central1 --use_legacy_sql=false --parameter=step::compare < analysis/gold_determinism.sql
+--   4. bq query --location=us-central1 --use_legacy_sql=false --parameter=step::compare --parameter=day:DATE:2026-09-21 < analysis/gold_determinism.sql
 -- Rows are matched on each relation's unique key. FLOAT64 columns may differ in their last bits,
 -- since BigQuery adds floats in parallel in no fixed order, so they must agree within 1e-9
 -- relative. Every other column must match exactly. A relation passes when is_identical.
-DECLARE day DATE DEFAULT DATE '2026-09-21';
+DECLARE day DATE DEFAULT @day;
 DECLARE relations ARRAY<STRUCT<name STRING, key_columns ARRAY<STRING>, kind STRING>> DEFAULT [
   ('int_weekly_total_resets', ['source_timestamp'], 'daily'),
   ('int_rolloff_windows', ['window_start'], 'daily'),
@@ -20,14 +20,10 @@ DECLARE relations ARRAY<STRUCT<name STRING, key_columns ARRAY<STRING>, kind STRI
   ('fct_product_hourly', ['product_id', 'hour_start'], 'daily'),
   ('fct_market_hourly', ['hour_start'], 'daily'),
   ('product_priors', ['product_id', 'margin_band'], 'daily'),
+  ('flips_hourly', ['as_of', 'product_id'], 'daily'),
   ('dim_trading_regime', ['valid_from'], 'table'),
   ('dim_products', ['product_id'], 'table'),
   ('product_patterns', ['product_id', 'day_group', 'hour_of_day'], 'table'),
-  ('top_margin_pct', ['product_id'], 'table'),
-  ('top_margin_coins', ['product_id'], 'table'),
-  ('top_margin_x_demand', ['product_id'], 'table'),
-  ('top_demand', ['product_id'], 'table'),
-  ('top_movers', ['product_id'], 'table'),
   ('fct_margin_episodes', ['episode_id'], 'view')
 ];
 DECLARE day_filter STRING;
@@ -72,7 +68,8 @@ FOR relation IN (SELECT * FROM UNNEST(relations)) DO
       '{c}', column_name
     ), ' OR ')
     FROM dbt_dev.INFORMATION_SCHEMA.COLUMNS
-    WHERE table_name = relation.name
+    -- The first build's columns, so a column the second build adds is not compared.
+    WHERE table_name = CONCAT('determinism_', relation.name)
   );
   EXECUTE IMMEDIATE REPLACE(REPLACE(REPLACE(REPLACE("""
     INSERT INTO comparisons

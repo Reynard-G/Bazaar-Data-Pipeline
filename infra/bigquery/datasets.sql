@@ -28,6 +28,14 @@ OPTIONS (
   description = 'Every dbt model under the dev target.'
 );
 
+CREATE SCHEMA IF NOT EXISTS `${PROJECT_ID}.intermediate`
+OPTIONS (
+  location = 'us-central1',
+  storage_billing_model = 'PHYSICAL',
+  max_time_travel_hours = 48,
+  description = 'dbt intermediate tables: steps toward gold that no dashboard reads.'
+);
+
 GRANT `roles/bigquery.dataViewer` ON SCHEMA `${PROJECT_ID}.silver`
 TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
 
@@ -38,6 +46,9 @@ GRANT `roles/bigquery.dataEditor` ON SCHEMA `${PROJECT_ID}.gold`
 TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
 
 GRANT `roles/bigquery.dataEditor` ON SCHEMA `${PROJECT_ID}.dbt_dev`
+TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
+
+GRANT `roles/bigquery.dataEditor` ON SCHEMA `${PROJECT_ID}.intermediate`
 TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
 
 GRANT `roles/bigquery.dataViewer` ON SCHEMA `${PROJECT_ID}.gold`
