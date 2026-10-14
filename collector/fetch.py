@@ -11,6 +11,7 @@ from typing import Protocol
 
 import requests
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import MaxRetryError, ProtocolError
 from urllib3.util.retry import Retry
 
 
@@ -62,12 +63,22 @@ class HttpFetcher:
         self._session.mount("https://", adapter)
         self._session.mount("http://", adapter)
         self._session.headers["User-Agent"] = user_agent
+        # Hypixel's edge closes idle connections unpredictably (from 2026-10-13), and a fetch
+        # sent on one as it closes fails at once with no response.
+        self._session.headers["Connection"] = "close"
         self._timeout = timeout
 
     def get(self, url: str) -> FetchResult:
         started = time.monotonic()
         try:
-            response = self._session.get(url, timeout=self._timeout)
+            try:
+                response = self._session.get(url, timeout=self._timeout)
+            except requests.ConnectionError as exc:
+                # urllib3 counts a connection closed without a response as a read error, which
+                # read=0 stops it retrying along with timeouts. Hypixel's took about 20 ms, so retry once.
+                if not _closed_without_response(exc):
+                    raise
+                response = self._session.get(url, timeout=self._timeout)
         except requests.RequestException as exc:
             raise FetchError(f"{type(exc).__name__}: {exc}") from exc
         return FetchResult(
@@ -76,3 +87,10 @@ class HttpFetcher:
             cache_control=response.headers.get("Cache-Control"),
             latency_ms=round((time.monotonic() - started) * 1000),
         )
+
+
+def _closed_without_response(error: requests.ConnectionError) -> bool:
+    cause = error.args[0] if error.args else None
+    if isinstance(cause, MaxRetryError):
+        cause = cause.reason
+    return isinstance(cause, ProtocolError)

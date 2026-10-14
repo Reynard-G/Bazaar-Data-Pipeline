@@ -358,6 +358,66 @@ def test_http_fetcher_does_not_retry_a_read_timeout():
     assert attempts == 1
 
 
+@pytest.mark.parametrize(("drops", "expected"), [(1, "200"), (2, "RemoteDisconnected")])
+def test_http_fetcher_retries_a_connection_closed_without_a_response_once(drops, expected):
+    """From 2026-10-13 Hypixel's edge closed up to 5% of connections without answering. urllib3
+    files that with read timeouts, so read=0 stopped it retrying and each one lost a snapshot."""
+    attempts = 0
+
+    class DroppingHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            nonlocal attempts
+            attempts += 1
+            if attempts > drops:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"success": true}')
+
+        def log_message(self, format, *args):
+            pass
+
+    with running(HTTPServer(("127.0.0.1", 0), DroppingHandler)) as port:
+        fetcher = HttpFetcher(user_agent="test-agent", retries=2, backoff_factor=0.0)
+        try:
+            outcome = str(fetcher.get(f"http://127.0.0.1:{port}/").status)
+        except FetchError as error:
+            outcome = str(error)
+
+    assert attempts == 2
+    assert expected in outcome
+
+
+def test_http_fetcher_opens_a_new_connection_for_every_fetch():
+    """A pooled connection the edge closes just as the next fetch goes out on it fails at once
+    with no response; at one fetch per 20 s, reuse saves only a handshake."""
+    connections = 0
+
+    class KeepAliveHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def setup(self):
+            nonlocal connections
+            connections += 1
+            super().setup()
+
+        def do_GET(self):
+            body = b'{"success": true}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format, *args):
+            pass
+
+    with running(ThreadingHTTPServer(("127.0.0.1", 0), KeepAliveHandler)) as port:
+        fetcher = HttpFetcher(user_agent="test-agent")
+        fetcher.get(f"http://127.0.0.1:{port}/")
+        fetcher.get(f"http://127.0.0.1:{port}/")
+
+    assert connections == 2
+
+
 def test_one_hung_attempt_ends_inside_cloud_runs_request_timeout():
     # Cloud Run ends a collect request at 30 s (RUNBOOK). A fetch that outlives it leaves a
     # bare 504 with no logged reason, which is how 178 requests ended in Hypixel's 2026-09-29
