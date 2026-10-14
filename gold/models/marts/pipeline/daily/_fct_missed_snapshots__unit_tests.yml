@@ -1,0 +1,99 @@
+unit_tests:
+  - name: missed_snapshots_take_the_first_cause_that_applies
+    description: >
+      The 100 s gap after 23:57:20 hides four books and the 40 s gap after 23:59:00 one. Each
+      is paired with the runs fetched in the 20 s after it was due: an HTTP error, a run
+      served the book before, a failed write, no run, and a quarantined run.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:57:10", last_updated_at: "2026-09-28 23:57:00", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:57:30", last_updated_at: "2026-09-28 23:57:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: http_error, fetched_at: "2026-09-28 23:57:45", last_updated_at: null, dt: "2026-09-28"}
+          - {source: bazaar, outcome: duplicate, fetched_at: "2026-09-28 23:58:05", last_updated_at: "2026-09-28 23:57:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: sink_error, fetched_at: "2026-09-28 23:58:25", last_updated_at: "2026-09-28 23:58:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:10", last_updated_at: "2026-09-28 23:59:00", dt: "2026-09-28"}
+          - {source: bazaar, outcome: quarantined, fetched_at: "2026-09-28 23:59:25", last_updated_at: "2026-09-28 23:59:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:50", last_updated_at: "2026-09-28 23:59:40", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-29 00:00:10", last_updated_at: "2026-09-29 00:00:00", dt: "2026-09-29"}
+    expect:
+      rows:
+        - {expected_at: "2026-09-28 23:57:40", cause: source_unavailable}
+        - {expected_at: "2026-09-28 23:58:00", cause: published_late}
+        - {expected_at: "2026-09-28 23:58:20", cause: sink_failed}
+        - {expected_at: "2026-09-28 23:58:40", cause: no_fetch}
+        - {expected_at: "2026-09-28 23:59:20", cause: unexplained}
+
+  - name: missed_snapshots_ignore_jitter_and_count_a_gap_in_20_s_steps
+    description: >
+      29 s between captures is publication jitter, not a miss; 60 s hides two books. The last
+      capture, 11 s before midnight, leaves no book due on the day.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:58:10", last_updated_at: "2026-09-28 23:58:00", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:58:39", last_updated_at: "2026-09-28 23:58:29", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:39", last_updated_at: "2026-09-28 23:59:29", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:59", last_updated_at: "2026-09-28 23:59:49", dt: "2026-09-28"}
+    expect:
+      rows:
+        - {expected_at: "2026-09-28 23:58:49", cause: no_fetch}
+        - {expected_at: "2026-09-28 23:59:09", cause: no_fetch}
+
+  - name: missed_snapshots_keep_only_the_day_built_from_a_gap_across_midnight
+    description: >
+      80 s from 23:59:20 to 00:00:40 hides three books; only 23:59:40 falls on the day built.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:30", last_updated_at: "2026-09-28 23:59:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-29 00:00:50", last_updated_at: "2026-09-29 00:00:40", dt: "2026-09-29"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-29 00:01:10", last_updated_at: "2026-09-29 00:01:00", dt: "2026-09-29"}
+    expect:
+      rows:
+        - {expected_at: "2026-09-28 23:59:40", cause: no_fetch}
+
+  - name: missed_snapshots_fill_an_open_gap_to_midnight
+    description: >
+      Review Focus 2: nothing captured after 23:59:00 by build time, so the books due at
+      23:59:20 and 23:59:40 are missing; the one at 00:00:00 belongs to the next day.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:58:50", last_updated_at: "2026-09-28 23:58:40", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:10", last_updated_at: "2026-09-28 23:59:00", dt: "2026-09-28"}
+          - {source: bazaar, outcome: network_error, fetched_at: "2026-09-28 23:59:25", last_updated_at: null, dt: "2026-09-28"}
+    expect:
+      rows:
+        - {expected_at: "2026-09-28 23:59:20", cause: source_unavailable}
+        - {expected_at: "2026-09-28 23:59:40", cause: no_fetch}
+
+  - name: missed_snapshots_ignore_items_and_election_runs
+    description: >
+      An items run stored at 23:59:20 neither captures the bazaar book due then nor counts as
+      a run for it.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-28"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:10", last_updated_at: "2026-09-28 23:59:00", dt: "2026-09-28"}
+          - {source: items, outcome: stored, fetched_at: "2026-09-28 23:59:25", last_updated_at: "2026-09-28 23:59:20", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 23:59:50", last_updated_at: "2026-09-28 23:59:40", dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-29 00:00:10", last_updated_at: "2026-09-29 00:00:00", dt: "2026-09-29"}
+    expect:
+      rows:
+        - {expected_at: "2026-09-28 23:59:20", cause: no_fetch}
