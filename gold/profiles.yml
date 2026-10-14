@@ -7,7 +7,9 @@ bazaar_gold:
       type: bigquery
       method: oauth
       project: "{{ env_var('PROJECT_ID') }}"
-      impersonate_service_account: "bazaar-dbt@{{ env_var('PROJECT_ID') }}.iam.gserviceaccount.com"
+      # Unset on the Pi, so dbt impersonates bazaar-dbt. The Cloud Run job runs as bazaar-dbt
+      # already and sets it empty: dbt-bigquery impersonates only when it is non-empty.
+      impersonate_service_account: "{{ env_var('DBT_IMPERSONATE_SERVICE_ACCOUNT', 'bazaar-dbt@' ~ env_var('PROJECT_ID') ~ '.iam.gserviceaccount.com') }}"
       location: us-central1
       dataset: dbt_dev
       threads: 4
