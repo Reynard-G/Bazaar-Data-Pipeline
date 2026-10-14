@@ -72,16 +72,17 @@
         "h": 4
       },
       "datasource": {
-        "type": "yesoreyeram-infinity-datasource",
-        "uid": "grafanacloud-infinity"
+        "type": "datasource",
+        "uid": "-- Mixed --"
       },
       "description": "When Hypixel published the book that Live flips scores. Hypixel publishes every 20 s and Grafana caches its fetches, so this runs up to a cache lifetime behind. Not moved by the time picker.",
       "targets": [
         {
           "refId": "A",
+          "hide": true,
           "datasource": {
             "type": "yesoreyeram-infinity-datasource",
-            "uid": "grafanacloud-infinity"
+            "uid": "bazaar-hypixel"
           },
           "type": "json",
           "source": "url",
@@ -105,6 +106,15 @@
               "type": "number"
             }
           ]
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "SELECT last_updated FROM A"
         }
       ],
       "fieldConfig": {
@@ -186,7 +196,7 @@
           "hide": true,
           "datasource": {
             "type": "yesoreyeram-infinity-datasource",
-            "uid": "grafanacloud-infinity"
+            "uid": "bazaar-hypixel"
           },
           "type": "json",
           "source": "url",
@@ -250,7 +260,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_sell_price,\n    A.best_buy_amount,\n    A.best_sell_amount,\n    B.bazaar_tax_rate,\n    B.tax_basis,\n    A.best_sell_price * (1 - B.bazaar_tax_rate) - A.best_buy_price AS net_margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(LEAST(B.instant_buys_7d, B.instant_sells_7d) AS DOUBLE) / 168 AS demand_per_hour,\n    -- shortcut: the trading rules and thin_demand_per_week are copied from gold/seeds/trading_rules.csv and gold/dbt_project.yml, which bazaar-grafana cannot read; update them here if those change.\n    A.best_sell_price / B.avg_price_7d > 2 AS is_above_popup_band,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    LEAST(B.instant_buys_7d, B.instant_sells_7d) < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    net_margin_coins / best_buy_price AS net_margin_pct,\n    net_margin_coins * LEAST(demand_per_hour, 71680) AS margin_coins_per_hour,\n    COALESCE(is_above_popup_band, FALSE) OR COALESCE(is_below_dump_band, FALSE) OR COALESCE(is_thin, TRUE) AS is_guarded\n  FROM books\n  WHERE net_margin_coins / best_buy_price > 0\n),\n\n-- Ranked before the filters below, as flips_hourly is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND margin_coins_per_hour > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND margin_coins_per_hour > 0 ORDER BY margin_coins_per_hour DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  best_sell_price,\n  net_margin_pct,\n  net_margin_coins,\n  margin_coins_per_hour,\n  demand_per_hour,\n  best_buy_amount,\n  best_sell_amount,\n  CONCAT(CAST(bazaar_tax_rate * 100 AS DOUBLE), '%', IF(tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  is_guarded,\n  is_above_popup_band,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND net_margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(demand_per_hour, 0) >= CAST(${min_demand_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY margin_coins_per_hour DESC, product_id"
+          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_sell_price,\n    A.best_buy_amount,\n    A.best_sell_amount,\n    B.bazaar_tax_rate,\n    B.tax_basis,\n    A.best_sell_price * (1 - B.bazaar_tax_rate) - A.best_buy_price AS net_margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(LEAST(B.instant_buys_7d, B.instant_sells_7d) AS DOUBLE) / 168 AS demand_per_hour,\n    -- shortcut: three trading rules, thin_demand_per_week and episode_min_margin_pct (the > 0 in flips) are copies, since bazaar-grafana cannot read staging; tests/test_dashboards.py fails when they drift from gold.\n    A.best_sell_price / B.avg_price_7d > 2 AS is_above_popup_band,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    LEAST(B.instant_buys_7d, B.instant_sells_7d) < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    net_margin_coins / best_buy_price AS net_margin_pct,\n    net_margin_coins * LEAST(demand_per_hour, 71680) AS margin_coins_per_hour,\n    COALESCE(is_above_popup_band, FALSE) OR COALESCE(is_below_dump_band, FALSE) OR COALESCE(is_thin, TRUE) AS is_guarded\n  FROM books\n  WHERE net_margin_coins / best_buy_price > 0\n),\n\n-- Ranked before the filters below, as flips_hourly is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND margin_coins_per_hour > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND margin_coins_per_hour > 0 ORDER BY margin_coins_per_hour DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  best_sell_price,\n  net_margin_pct,\n  net_margin_coins,\n  margin_coins_per_hour,\n  demand_per_hour,\n  best_buy_amount,\n  best_sell_amount,\n  CONCAT(CAST(bazaar_tax_rate * 100 AS DOUBLE), '%', IF(tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  is_guarded,\n  is_above_popup_band,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND net_margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(demand_per_hour, 0) >= CAST(${min_demand_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY margin_coins_per_hour DESC, product_id"
         }
       ],
       "fieldConfig": {
