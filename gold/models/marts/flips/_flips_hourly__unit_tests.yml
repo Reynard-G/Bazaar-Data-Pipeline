@@ -1,0 +1,109 @@
+unit_tests:
+  - name: flips_hourly_evaluates_each_instant
+    description: >
+      Review Focus 2. A has a book at 11:59:50 (buy 100, sell 200) and at 12:59:50 (buy 100,
+      sell 220). The 12:00 instant reads the first, with the 11:00 hour's 100 an hour: 90 coins,
+      9,000 an hour, open 3,600 s. The 13:00 instant reads the second, with the 12:00 hour's 20
+      an hour: 220 x 0.95 - 100 = 109 coins, 2,180 an hour, open 7,200 s. No other instant has a
+      book within 45 s.
+    model: gold_flips_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-21 11:59:50", best_buy_price: 100, best_sell_price: 200, best_buy_amount: 5, best_sell_amount: 6, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: A, source_timestamp: "2026-09-21 12:59:50", best_buy_price: 100, best_sell_price: 220, best_buy_amount: 7, best_sell_amount: 8, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('gold_margin_episodes')
+        rows:
+          - {product_id: A, started_at: "2026-09-21 11:00:00", last_open_at: "2026-09-21 14:00:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: A, hour_start: "2026-09-21 11:00:00", is_guarded: false, is_above_popup_band: false, is_below_dump_band: false, is_thin: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+          - {product_id: A, hour_start: "2026-09-21 12:00:00", is_guarded: false, is_above_popup_band: false, is_below_dump_band: false, is_thin: false, instant_buys_7d: 3360, instant_sells_7d: 3360, dt: "2026-09-21"}
+      - input: ref('gold_product_priors')
+        rows: []
+      - input: ref('gold_products')
+        rows:
+          - {product_id: A, display_name: Alpha}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+    expect:
+      rows:
+        - {as_of: "2026-09-21 12:00:00", rank: 1, product_id: A, quoted_at: "2026-09-21 11:59:50", net_margin_coins: 90, margin_coins_per_hour: 9000, elapsed_seconds: 3600, is_guarded: false}
+        - {as_of: "2026-09-21 13:00:00", rank: 1, product_id: A, quoted_at: "2026-09-21 12:59:50", net_margin_coins: 109, margin_coins_per_hour: 2180, elapsed_seconds: 7200, is_guarded: false}
+
+  - name: flips_hourly_keeps_guarded_rows_unranked
+    description: >
+      Review Focus 4. At 12:00, G's margin (300 x 0.95 - 100 = 185 coins, 18,500 an hour) beats
+      A's (90 coins, 9,000 an hour), but G sat above the popup band in the 11:00 hour, so it is
+      guarded. G is kept with its flags and no rank; A is rank 1.
+    model: gold_flips_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-21 11:59:50", best_buy_price: 100, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: G, source_timestamp: "2026-09-21 11:59:50", best_buy_price: 100, best_sell_price: 300, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('gold_margin_episodes')
+        rows:
+          - {product_id: A, started_at: "2026-09-21 11:00:00", last_open_at: "2026-09-21 12:30:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+          - {product_id: G, started_at: "2026-09-21 11:00:00", last_open_at: "2026-09-21 12:30:00", started_by: margin_opened, net_margin_pct_at_open: 1.85}
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: A, hour_start: "2026-09-21 11:00:00", is_guarded: false, is_above_popup_band: false, is_below_dump_band: false, is_thin: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+          - {product_id: G, hour_start: "2026-09-21 11:00:00", is_guarded: true, is_above_popup_band: true, is_below_dump_band: false, is_thin: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+      - input: ref('gold_product_priors')
+        rows: []
+      - input: ref('gold_products')
+        rows:
+          - {product_id: A, display_name: Alpha}
+          - {product_id: G, display_name: Golf}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+    expect:
+      rows:
+        - {as_of: "2026-09-21 12:00:00", product_id: A, rank: 1, margin_coins_per_hour: 9000, is_guarded: false, is_above_popup_band: false}
+        - {as_of: "2026-09-21 12:00:00", product_id: G, rank: null, margin_coins_per_hour: 18500, is_guarded: true, is_above_popup_band: true}
+
+  - name: flips_hourly_reads_the_previous_day_at_midnight
+    description: >
+      Review Focus 3. Built for 2026-09-21, the 00:00 instant reads A's book from 2026-09-20
+      23:59:50 and the 2026-09-20 23:00 hour (100 an hour): 9,000 coins an hour, open since
+      23:00, 3,600 s.
+    model: gold_flips_hourly
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: A, source_timestamp: "2026-09-20 23:59:50", best_buy_price: 100, best_sell_price: 200, is_crossed: false, dt: "2026-09-20"}
+      - input: ref('int_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('gold_margin_episodes')
+        rows:
+          - {product_id: A, started_at: "2026-09-20 23:00:00", last_open_at: "2026-09-21 01:00:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+      - input: ref('gold_product_hourly')
+        rows:
+          - {product_id: A, hour_start: "2026-09-20 23:00:00", is_guarded: false, is_above_popup_band: false, is_below_dump_band: false, is_thin: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-20"}
+      - input: ref('gold_product_priors')
+        rows: []
+      - input: ref('gold_products')
+        rows:
+          - {product_id: A, display_name: Alpha}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+    expect:
+      rows:
+        - {as_of: "2026-09-21 00:00:00", rank: 1, product_id: A, quoted_at: "2026-09-20 23:59:50", margin_coins_per_hour: 9000, elapsed_seconds: 3600}

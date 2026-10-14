@@ -1,0 +1,16 @@
+models:
+  - name: gold_flips_hourly
+    description: >
+      The flips at every hour's start (spec 2026-10-14): flips_as_of at 00:00 to 23:00 UTC of
+      dt, every open flip with its guard flags. rank orders the unguarded flips with positive
+      coins per hour at each as_of; guarded rows have none. Dashboard A reads it; exact instants
+      stay with flip_mart_as_of.
+    data_tests:
+      - unique:
+          arguments:
+            column_name: "CONCAT(CAST(as_of AS STRING), '|', product_id)"
+    columns:
+      - name: as_of
+        data_tests: [not_null]
+      - name: is_guarded
+        data_tests: [not_null]
