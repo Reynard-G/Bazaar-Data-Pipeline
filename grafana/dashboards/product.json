@@ -8,6 +8,7 @@
   "graphTooltip": 1,
   "schemaVersion": 39,
   "time": {"from": "now-3d", "to": "now"},
+  "links": [{"title": "Flip Finder", "type": "link", "url": "/d/bazaar-flips", "icon": "dashboard", "targetBlank": false}],
   "templating": {
     "list": [
       {

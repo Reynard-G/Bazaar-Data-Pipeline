@@ -1,0 +1,623 @@
+{
+  "uid": "bazaar-flips",
+  "title": "Bazaar: Flip Finder",
+  "description": "Dashboard A (design doc 3.4.1): the best flips at any past hour from gold_flips_hourly, and the five rankings of the newest gold day. Replaces the interim Rankings dashboard.",
+  "tags": [
+    "bazaar",
+    "gold"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 0,
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1d/d",
+    "to": "now-1d/d"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "min_margin_pct",
+        "label": "Min margin %",
+        "type": "textbox",
+        "query": "0",
+        "current": {
+          "text": "0",
+          "value": "0"
+        }
+      },
+      {
+        "name": "min_demand_per_hour",
+        "label": "Min demand / hour",
+        "type": "textbox",
+        "query": "0",
+        "current": {
+          "text": "0",
+          "value": "0"
+        }
+      },
+      {
+        "name": "show_guarded",
+        "label": "Show guarded",
+        "type": "custom",
+        "query": "false,true",
+        "current": {
+          "text": "false",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "false",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "true",
+            "value": "true",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Flips as of (UTC)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "The hour shown: the latest hour start at or before the end of the time picker. gold_flips_hourly is built nightly, so the newest is 23:00 yesterday.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.gold_flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo()) SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', as_of) AS as_of FROM instant"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Flip Finder",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 16
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "Every open flip at the hour shown, ranked by coins per hour (net margin in coins x the slower side's weekly total / 168, capped at one order). open_for starting with ≥ is a minimum: the margin opened before a collection gap. chance_to_reach_180s is S(180) / S(open) from the priors. Guarded rows (above the popup band, below the dump band, or thin) are hidden unless show_guarded is on.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH instant AS (SELECT MAX(as_of) AS as_of FROM `gold.gold_flips_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo()) AND as_of <= $__timeTo())\nSELECT\n  flips.rank,\n  flips.display_name,\n  flips.product_id,\n  flips.best_buy_price,\n  flips.best_sell_price,\n  flips.net_margin_pct,\n  flips.net_margin_coins,\n  flips.margin_coins_per_hour,\n  CONCAT(\n    IF(flips.elapsed_is_minimum, '≥ ', ''),\n    IF(flips.elapsed_seconds >= 3600,\n      FORMAT('%dh %02dm', DIV(CAST(flips.elapsed_seconds AS INT64), 3600), MOD(DIV(CAST(flips.elapsed_seconds AS INT64), 60), 60)),\n      FORMAT('%dm %02ds', DIV(CAST(flips.elapsed_seconds AS INT64), 60), MOD(CAST(flips.elapsed_seconds AS INT64), 60)))\n  ) AS open_for,\n  flips.chance_to_reach_180s,\n  flips.instant_buys_per_hour,\n  flips.instant_sells_per_hour,\n  LEAST(flips.instant_buys_7d, flips.instant_sells_7d) / 168 AS demand_per_hour,\n  flips.best_buy_amount,\n  flips.best_sell_amount,\n  CONCAT(FORMAT('%.4g%%', flips.bazaar_tax_rate * 100), IF(flips.tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  flips.is_guarded,\n  flips.is_above_popup_band,\n  flips.is_below_dump_band,\n  flips.is_thin\nFROM `gold.gold_flips_hourly` AS flips\nJOIN instant USING (as_of)\nWHERE flips.dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n  AND (IFNULL(SAFE_CAST(${show_guarded:sqlstring} AS BOOL), FALSE) OR NOT flips.is_guarded)\n  AND IFNULL(flips.net_margin_pct, 0) >= IFNULL(SAFE_CAST(${min_margin_pct:sqlstring} AS FLOAT64), 0) / 100\n  AND IFNULL(LEAST(flips.instant_buys_7d, flips.instant_sells_7d), 0) / 168 >= IFNULL(SAFE_CAST(${min_demand_per_hour:sqlstring} AS FLOAT64), 0)\nORDER BY flips.margin_coins_per_hour DESC, flips.product_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|margin_coins_per_hour|best_buy_amount|best_sell_amount)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(net_margin_pct|chance_to_reach_180s)$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Ranked hour (UTC)",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT FORMAT_TIMESTAMP('%Y-%m-%d %H:00', MAX(hour_start)) AS ranked_hour FROM `gold.top_margin_pct`"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "Reading the rankings",
+      "gridPos": {
+        "x": 6,
+        "y": 20,
+        "w": 18,
+        "h": 4
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Margins are after the sales tax in force, at each hour's close. **Coins per hour** is the margin times the slower side's hourly demand, at most one order of 71,680 units. Products are left out when thin (under 10 an hour on the slower side) or when their sell offer is above twice, or their buy order below half, the 7-day average. **Movers** are products whose buy order and sell offer both rose or both fell over 24 hours, scored by the side that moved less, so one side jumping alone or a spread blowing out does not count. They leave out only thin products and flag the bands instead, since a big move can be real, after a game update for example. Click a name for its product page."
+      }
+    },
+    {
+      "id": 5,
+      "type": "table",
+      "title": "By coins per hour",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT rank, display_name, product_id, margin_coins_per_hour, net_margin_coins, net_margin_pct, instant_buys_7d, instant_sells_7d, best_buy_close, best_sell_close, buy_outbids_per_hour, sell_undercuts_per_hour, tax_basis FROM `gold.top_margin_x_demand` ORDER BY rank"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net_margin_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "By margin %",
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 12,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT rank, display_name, product_id, net_margin_pct, net_margin_coins, instant_buys_7d, instant_sells_7d FROM `gold.top_margin_pct` ORDER BY rank"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net_margin_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "By margin in coins",
+      "gridPos": {
+        "x": 12,
+        "y": 36,
+        "w": 12,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT rank, display_name, product_id, net_margin_coins, net_margin_pct, instant_buys_7d, instant_sells_7d FROM `gold.top_margin_coins` ORDER BY rank"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net_margin_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "By demand (instant buys, 7 days)",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT rank, display_name, product_id, instant_buys_7d, instant_sells_7d, net_margin_pct FROM `gold.top_demand` ORDER BY rank"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net_margin_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Movers (whole book, 24 hours)",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 12
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT rank, display_name, product_id, book_change_24h_pct, buy_change_24h_pct, sell_change_24h_pct, is_above_popup_band, is_below_dump_band, instant_buys_7d, instant_sells_7d FROM `gold.top_movers` ORDER BY rank"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|instant_buys_7d|instant_sells_7d|margin_coins_per_hour)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*_change_24h_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
