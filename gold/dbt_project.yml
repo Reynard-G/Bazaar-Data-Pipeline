@@ -52,6 +52,8 @@ vars:
   pattern_window_days: 28
   # A pattern cell observed on fewer days than this is sparse.
   pattern_min_days: 3
+  # Hypixel publishes a book every 20 seconds.
+  snapshots_per_day: 4320
 
 models:
   bazaar_gold:
@@ -80,6 +82,9 @@ models:
         daily:
           <<: *built_one_day_at_a_time
           +cluster_by: [product_id]
+      pipeline:
+        daily:
+          <<: *built_one_day_at_a_time
 
 seeds:
   bazaar_gold:
@@ -101,5 +106,8 @@ data_tests:
         daily:
           +where: "dt = __day__"
       flips:
+        daily:
+          +where: "dt = __day__"
+      pipeline:
         daily:
           +where: "dt = __day__"

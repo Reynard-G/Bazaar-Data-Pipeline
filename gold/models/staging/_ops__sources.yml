@@ -1,0 +1,9 @@
+sources:
+  - name: ops
+    description: >
+      Cloud Logging's export into BigQuery (sink bazaar-fetch-log): the collector's fetch log,
+      and since 2026-10-14 silver's build line. Written by the sink, not dbt; day-partitioned
+      on timestamp; every JSON number arrives as FLOAT.
+    schema: ops
+    tables:
+      - name: run_googleapis_com_stdout

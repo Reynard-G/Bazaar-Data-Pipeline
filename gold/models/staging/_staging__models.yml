@@ -61,3 +61,33 @@ models:
                 field: perk_name
               config:
                 severity: warn
+
+  - name: stg_fetch_log
+    description: >
+      One row per collector run from the fetch log: outcome, the book's lastUpdated, lag and
+      latency. Captures are runs logged stored or duplicate (a write whose response was lost
+      retries into a 412 and reports duplicate although the object exists).
+    columns:
+      - name: source
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['bazaar', 'items', 'election']
+      - name: outcome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['stored', 'duplicate', 'quarantined', 'http_error', 'network_error', 'sink_error']
+      - name: fetched_at
+        data_tests: [not_null]
+
+  - name: stg_exceptions
+    description: Book anomalies silver routed aside, one row per product and snapshot.
+    columns:
+      - name: exception_type
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: ['LEVEL_ORDER', 'CROSSED_BOOK', 'ZERO_VOLUME']

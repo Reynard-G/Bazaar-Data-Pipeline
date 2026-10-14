@@ -54,3 +54,5 @@ TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
 GRANT `roles/bigquery.dataViewer` ON SCHEMA `${PROJECT_ID}.gold`
 TO 'serviceAccount:bazaar-grafana@${PROJECT_ID}.iam.gserviceaccount.com';
 
+GRANT `roles/bigquery.dataViewer` ON SCHEMA `${PROJECT_ID}.ops`
+TO 'serviceAccount:bazaar-dbt@${PROJECT_ID}.iam.gserviceaccount.com';
