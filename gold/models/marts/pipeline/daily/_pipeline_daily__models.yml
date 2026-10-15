@@ -15,3 +15,13 @@ models:
           - accepted_values:
               arguments:
                 values: ['source_unavailable', 'published_late', 'sink_failed', 'no_fetch', 'unexplained']
+  - name: fct_pipeline_health_daily
+    description: >
+      One row per UTC day of the pipeline's own health, for dashboard D: the SLOs of design
+      doc section 6 (coverage, collector availability, failure rate, source lag, collect
+      latency), collection gaps, book quality, and silver's build (NULL before 2026-10-14).
+    columns:
+      - name: dt
+        data_tests: [unique, not_null]
+      - name: captured_snapshots
+        data_tests: [not_null]

@@ -1,0 +1,96 @@
+unit_tests:
+  - name: pipeline_health_coverage_availability_and_runs
+    description: >
+      Three books captured (two stored, one duplicate) and three missed, two of them the
+      collector's own: coverage 3/8, availability 1 - 2/8, unaccounted 8 - 3 - 3. One of four
+      runs failed. Lags 10 to 50 s give a median of 30 and a 95th percentile of 48. Runs on
+      the next day count only for books published on the day built.
+    model: fct_pipeline_health_daily
+    overrides:
+      vars: {day: "2026-09-28", snapshots_per_day: 8}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 10:00:10", last_updated_at: "2026-09-28 10:00:00", source_lag_ms: 10000, latency_ms: 500, dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-28 10:00:30", last_updated_at: "2026-09-28 10:00:20", source_lag_ms: 20000, latency_ms: 700, dt: "2026-09-28"}
+          - {source: bazaar, outcome: duplicate, fetched_at: "2026-09-28 10:00:50", last_updated_at: "2026-09-28 10:00:40", source_lag_ms: 30000, latency_ms: 600, dt: "2026-09-28"}
+          - {source: bazaar, outcome: http_error, fetched_at: "2026-09-28 10:01:10", last_updated_at: null, source_lag_ms: null, latency_ms: 900, dt: "2026-09-28"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-29 00:00:10", last_updated_at: "2026-09-29 00:00:00", source_lag_ms: 40000, latency_ms: 800, dt: "2026-09-29"}
+          - {source: items, outcome: stored, fetched_at: "2026-09-28 10:02:00", last_updated_at: "2026-09-28 10:02:00", source_lag_ms: 50000, latency_ms: 100, dt: "2026-09-28"}
+      - input: ref('fct_missed_snapshots')
+        rows:
+          - {expected_at: "2026-09-28 10:01:00", cause: source_unavailable, dt: "2026-09-28"}
+          - {expected_at: "2026-09-28 10:01:20", cause: no_fetch, dt: "2026-09-28"}
+          - {expected_at: "2026-09-28 10:01:40", cause: sink_failed, dt: "2026-09-28"}
+      - input: ref('stg_snapshots')
+        rows:
+          - {gap_before_seconds: null, product_count: 2197, dt: "2026-09-28"}
+          - {gap_before_seconds: 20, product_count: 2199, dt: "2026-09-28"}
+          - {gap_before_seconds: 60, product_count: 2198, dt: "2026-09-28"}
+      - input: ref('stg_quotes')
+        rows:
+          - {is_crossed: false, best_buy_price: 1, best_sell_price: 2, dt: "2026-09-28"}
+          - {is_crossed: true, best_buy_price: 3, best_sell_price: 2, dt: "2026-09-28"}
+          - {is_crossed: false, best_buy_price: null, best_sell_price: 2, dt: "2026-09-28"}
+          - {is_crossed: false, best_buy_price: 1, best_sell_price: 2, dt: "2026-09-28"}
+      - input: ref('stg_exceptions')
+        rows:
+          - {exception_type: LEVEL_ORDER, dt: "2026-09-28"}
+          - {exception_type: ZERO_VOLUME, dt: "2026-09-28"}
+          - {exception_type: ZERO_VOLUME, dt: "2026-09-28"}
+      - input: ref('stg_silver_builds')
+        rows: []
+    expect:
+      rows:
+        - {expected_snapshots: 8, captured_snapshots: 3, missed_source_unavailable: 1, missed_published_late: 0, missed_sink_failed: 1, missed_no_fetch: 1, missed_unexplained: 0, coverage_pct: 0.375, collector_availability_pct: 0.75, unaccounted: 2, runs_stored: 2, runs_duplicate: 1, runs_http_error: 1, runs_network_error: 0, runs_sink_error: 0, runs_quarantined: 0, failure_rate_pct: 0.25, source_lag_p50_ms: 15000, source_lag_p95_ms: 19500, fetch_latency_p50_ms: 650, gaps_over_25s: 1, longest_gap_seconds: 60, products_per_snapshot_min: 2197, products_per_snapshot_max: 2199, quote_rows: 4, crossed_rows: 1, empty_side_rows: 1, crossed_pct: 0.25, empty_side_pct: 0.25, exceptions_level_order: 1, exceptions_crossed_book: 0, exceptions_zero_volume: 2, dt: "2026-09-28"}
+
+  - name: pipeline_health_takes_the_latest_silver_build
+    description: >
+      Review Focus 1: 2026-09-28 was built twice; the later line counts. A line for another
+      day is ignored.
+    model: fct_pipeline_health_daily
+    overrides:
+      vars: {day: "2026-09-28", snapshots_per_day: 8}
+    given:
+      - input: ref('stg_fetch_log')
+        rows: []
+      - input: ref('fct_missed_snapshots')
+        rows: []
+      - input: ref('stg_snapshots')
+        rows: []
+      - input: ref('stg_quotes')
+        rows: []
+      - input: ref('stg_exceptions')
+        rows: []
+      - input: ref('stg_silver_builds')
+        rows:
+          - {built_at: "2026-09-29 01:05:00", elapsed_seconds: 170, memory_peak_gib: 6.2, memory_limit_gib: 8, quotes: 9000000, snapshots: 4300, products: 2200, rejects: 0, dt: "2026-09-28"}
+          - {built_at: "2026-09-29 02:50:00", elapsed_seconds: 160, memory_peak_gib: 6.4, memory_limit_gib: 8, quotes: 9100000, snapshots: 4310, products: 2241, rejects: 1, dt: "2026-09-28"}
+          - {built_at: "2026-09-30 01:05:00", elapsed_seconds: 999, memory_peak_gib: 7.9, memory_limit_gib: 8, quotes: 1, snapshots: 1, products: 1, rejects: 9, dt: "2026-09-29"}
+    expect:
+      rows:
+        - {silver_elapsed_seconds: 160, silver_memory_peak_gib: 6.4, silver_memory_limit_gib: 8, silver_quotes: 9100000, silver_snapshots: 4310, silver_products: 2241, silver_rejects: 1}
+
+  - name: pipeline_health_has_a_row_without_silver_or_runs
+    description: >
+      Review Focus 4: a day before the sink carried silver's line, with no runs either, still
+      gets its row: zero counts, NULL lags and NULL silver metrics.
+    model: fct_pipeline_health_daily
+    overrides:
+      vars: {day: "2026-09-28", snapshots_per_day: 8}
+    given:
+      - input: ref('stg_fetch_log')
+        rows: []
+      - input: ref('fct_missed_snapshots')
+        rows: []
+      - input: ref('stg_snapshots')
+        rows: []
+      - input: ref('stg_quotes')
+        rows: []
+      - input: ref('stg_exceptions')
+        rows: []
+      - input: ref('stg_silver_builds')
+        rows: []
+    expect:
+      rows:
+        - {captured_snapshots: 0, coverage_pct: 0, unaccounted: 8, failure_rate_pct: null, source_lag_p50_ms: null, silver_elapsed_seconds: null, dt: "2026-09-28"}
