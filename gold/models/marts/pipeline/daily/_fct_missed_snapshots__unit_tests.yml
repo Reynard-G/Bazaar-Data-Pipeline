@@ -97,3 +97,18 @@ unit_tests:
     expect:
       rows:
         - {expected_at: "2026-09-28 23:59:20", cause: no_fetch}
+
+  - name: missed_snapshots_skip_days_before_the_fetch_log
+    description: >
+      The fetch log begins at 20:52 UTC on 2026-09-18, so the day cannot be measured: no rows,
+      even with a gap in what it does hold.
+    model: fct_missed_snapshots
+    overrides:
+      vars: {day: "2026-09-18", fetch_log_first_day: "2026-09-19"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-18 23:58:10", last_updated_at: "2026-09-18 23:58:00", dt: "2026-09-18"}
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-18 23:59:10", last_updated_at: "2026-09-18 23:59:00", dt: "2026-09-18"}
+    expect:
+      rows: []

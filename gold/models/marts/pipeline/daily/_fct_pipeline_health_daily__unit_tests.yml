@@ -94,3 +94,27 @@ unit_tests:
     expect:
       rows:
         - {captured_snapshots: 0, coverage_pct: 0, unaccounted: 8, failure_rate_pct: null, source_lag_p50_ms: null, silver_elapsed_seconds: null, dt: "2026-09-28"}
+
+  - name: pipeline_health_skips_days_before_the_fetch_log
+    description: >
+      The fetch log begins at 20:52 UTC on 2026-09-18, so the day gets no row rather than a
+      coverage that only says the log was missing.
+    model: fct_pipeline_health_daily
+    overrides:
+      vars: {day: "2026-09-18", snapshots_per_day: 8, fetch_log_first_day: "2026-09-19"}
+    given:
+      - input: ref('stg_fetch_log')
+        rows:
+          - {source: bazaar, outcome: stored, fetched_at: "2026-09-18 23:59:10", last_updated_at: "2026-09-18 23:59:00", source_lag_ms: 10000, latency_ms: 500, dt: "2026-09-18"}
+      - input: ref('fct_missed_snapshots')
+        rows: []
+      - input: ref('stg_snapshots')
+        rows: []
+      - input: ref('stg_quotes')
+        rows: []
+      - input: ref('stg_exceptions')
+        rows: []
+      - input: ref('stg_silver_builds')
+        rows: []
+    expect:
+      rows: []

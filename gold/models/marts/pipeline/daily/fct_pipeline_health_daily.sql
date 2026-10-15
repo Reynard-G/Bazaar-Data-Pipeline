@@ -146,3 +146,5 @@ CROSS JOIN exceptions
 CROSS JOIN silver
 LEFT JOIN lags ON TRUE
 LEFT JOIN latency ON TRUE
+-- A day before the fetch log's first whole day cannot be measured.
+WHERE {{ run_day() }} >= DATE '{{ var("fetch_log_first_day") }}'

@@ -54,6 +54,9 @@ vars:
   pattern_min_days: 3
   # Hypixel publishes a book every 20 seconds.
   snapshots_per_day: 4320
+  # The first whole day of the fetch log (sink bazaar-fetch-log began at 20:52 UTC on
+  # 2026-09-18). The pipeline marts hold nothing before it.
+  fetch_log_first_day: "2026-09-19"
 
 models:
   bazaar_gold:

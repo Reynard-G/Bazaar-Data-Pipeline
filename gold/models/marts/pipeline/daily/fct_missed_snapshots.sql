@@ -67,3 +67,5 @@ SELECT
   cause,
   {{ run_day() }} AS dt
 FROM attributed
+-- A day before the fetch log's first whole day cannot be measured.
+WHERE {{ run_day() }} >= DATE '{{ var("fetch_log_first_day") }}'
