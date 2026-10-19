@@ -1,7 +1,7 @@
 {
   "uid": "bazaar-flips",
   "title": "Bazaar: Flip Finder",
-  "description": "Dashboard A (design doc 3.4.1): the best flips at any past hour from flips_hourly, with the market and the movers at the same moment from fct_product_hourly.",
+  "description": "Dashboard A (design doc 3.4.1): live flips scored from Hypixel's current book, then the best flips at any past hour from flips_hourly, with the market and the movers at the same moment from fct_product_hourly.",
   "tags": [
     "bazaar",
     "gold"
@@ -62,11 +62,85 @@
   },
   "panels": [
     {
-      "id": 1,
+      "id": 11,
       "type": "stat",
-      "title": "As of (UTC)",
+      "title": "Bazaar prices updated (UTC)",
       "gridPos": {
         "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "description": "When Hypixel published the book that Live flips scores. Hypixel publishes every 20 s and Grafana caches its fetches, so this runs up to a cache lifetime behind. Not moved by the time picker.",
+      "targets": [
+        {
+          "refId": "A",
+          "hide": true,
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "bazaar-hypixel"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "https://api.hypixel.net/v2/skyblock/bazaar",
+          "url_options": {
+            "method": "GET",
+            "headers": [
+              {
+                "key": "User-Agent",
+                "value": "bazaar-pipeline-grafana/0.1 (+https://github.com/Reynard-G/bazaar-data-pipeline)"
+              }
+            ]
+          },
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "lastUpdated",
+              "text": "last_updated",
+              "type": "number"
+            }
+          ]
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "SELECT last_updated FROM A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Gold as of (UTC)",
+      "gridPos": {
+        "x": 8,
         "y": 0,
         "w": 8,
         "h": 4
@@ -102,12 +176,150 @@
       }
     },
     {
-      "id": 2,
+      "id": 12,
       "type": "table",
-      "title": "Flip Finder",
+      "title": "Live flips",
       "gridPos": {
         "x": 0,
         "y": 4,
+        "w": 24,
+        "h": 16
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "description": "Every open flip in Hypixel's current book, scored as flips_as_of scores a past instant: ranked by coins per hour, with the bands recomputed from the live prices against the 7-day average. Demand, the 7-day average and the tax come from the newest gold day, and the tax is the term in force when gold last built, so a term change shows only after the next nightly build. Unlike the hourly table, it has no time open or chance to reach 180 s. Not moved by the time picker.",
+      "targets": [
+        {
+          "refId": "A",
+          "hide": true,
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "bazaar-hypixel"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "https://api.hypixel.net/v2/skyblock/bazaar",
+          "url_options": {
+            "method": "GET",
+            "headers": [
+              {
+                "key": "User-Agent",
+                "value": "bazaar-pipeline-grafana/0.1 (+https://github.com/Reynard-G/bazaar-data-pipeline)"
+              }
+            ]
+          },
+          "root_selector": "$each(products, function($p) {{\"product_id\": $p.product_id, \"best_buy_price\": $p.sell_summary[0].pricePerUnit, \"best_buy_amount\": $p.sell_summary[0].amount, \"best_sell_price\": $p.buy_summary[0].pricePerUnit, \"best_sell_amount\": $p.buy_summary[0].amount}})",
+          "columns": [
+            {
+              "selector": "product_id",
+              "text": "product_id",
+              "type": "string"
+            },
+            {
+              "selector": "best_buy_price",
+              "text": "best_buy_price",
+              "type": "number"
+            },
+            {
+              "selector": "best_buy_amount",
+              "text": "best_buy_amount",
+              "type": "number"
+            },
+            {
+              "selector": "best_sell_price",
+              "text": "best_sell_price",
+              "type": "number"
+            },
+            {
+              "selector": "best_sell_amount",
+              "text": "best_sell_amount",
+              "type": "number"
+            }
+          ]
+        },
+        {
+          "refId": "B",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hourly.product_id,\n  products.display_name,\n  hourly.avg_price_7d,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d,\n  regime.bazaar_tax_rate,\n  regime.tax_basis\nFROM `gold.fct_product_hourly` AS hourly\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nCROSS JOIN (SELECT bazaar_tax_rate, tax_basis FROM `gold.dim_trading_regime` WHERE valid_to IS NULL) AS regime\nWHERE hourly.dt = (SELECT MAX(dt) FROM `gold.fct_product_hourly`)\nQUALIFY ROW_NUMBER() OVER (PARTITION BY hourly.product_id ORDER BY hourly.hour_start DESC) = 1"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_sell_price,\n    A.best_buy_amount,\n    A.best_sell_amount,\n    B.bazaar_tax_rate,\n    B.tax_basis,\n    A.best_sell_price * (1 - B.bazaar_tax_rate) - A.best_buy_price AS net_margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(LEAST(B.instant_buys_7d, B.instant_sells_7d) AS DOUBLE) / 168 AS demand_per_hour,\n    -- shortcut: three trading rules, thin_demand_per_week and episode_min_margin_pct (the > 0 in flips) are copies, since bazaar-grafana cannot read staging; tests/test_dashboards.py fails when they drift from gold.\n    A.best_sell_price / B.avg_price_7d > 2 AS is_above_popup_band,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    LEAST(B.instant_buys_7d, B.instant_sells_7d) < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    net_margin_coins / best_buy_price AS net_margin_pct,\n    net_margin_coins * LEAST(demand_per_hour, 71680) AS margin_coins_per_hour,\n    COALESCE(is_above_popup_band, FALSE) OR COALESCE(is_below_dump_band, FALSE) OR COALESCE(is_thin, TRUE) AS is_guarded\n  FROM books\n  WHERE net_margin_coins / best_buy_price > 0\n),\n\n-- Ranked before the filters below, as flips_hourly is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND margin_coins_per_hour > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND margin_coins_per_hour > 0 ORDER BY margin_coins_per_hour DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  best_sell_price,\n  net_margin_pct,\n  net_margin_coins,\n  margin_coins_per_hour,\n  demand_per_hour,\n  best_buy_amount,\n  best_sell_amount,\n  CONCAT(CAST(bazaar_tax_rate * 100 AS DOUBLE), '%', IF(tax_basis = 'reviewed', '', ' (unreviewed perks)')) AS tax,\n  is_guarded,\n  is_above_popup_band,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND net_margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(demand_per_hour, 0) >= CAST(${min_demand_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY margin_coins_per_hour DESC, product_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|margin_coins_per_hour|best_buy_amount|best_sell_amount)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(net_margin_pct|chance_to_reach_180s)$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Flip Finder at the hour",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
         "w": 24,
         "h": 16
       },
@@ -185,7 +397,7 @@
       "title": "Market at the hour",
       "gridPos": {
         "x": 0,
-        "y": 20,
+        "y": 36,
         "w": 24,
         "h": 14
       },
@@ -263,7 +475,7 @@
       "title": "Movers (whole book, 24 hours)",
       "gridPos": {
         "x": 0,
-        "y": 34,
+        "y": 50,
         "w": 24,
         "h": 12
       },
