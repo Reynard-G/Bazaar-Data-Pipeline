@@ -21,6 +21,8 @@ DECLARE relations ARRAY<STRUCT<name STRING, key_columns ARRAY<STRING>, kind STRI
   ('fct_market_hourly', ['hour_start'], 'daily'),
   ('product_priors', ['product_id', 'margin_band'], 'daily'),
   ('flips_hourly', ['as_of', 'product_id'], 'daily'),
+  ('fct_missed_snapshots', ['expected_at'], 'daily'),
+  ('fct_pipeline_health_daily', ['dt'], 'daily'),
   ('dim_trading_regime', ['valid_from'], 'table'),
   ('dim_products', ['product_id'], 'table'),
   ('product_patterns', ['product_id', 'day_group', 'hour_of_day'], 'table'),
