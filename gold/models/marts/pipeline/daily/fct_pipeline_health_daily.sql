@@ -92,6 +92,9 @@ silver AS (
     )[SAFE_OFFSET(0)] AS build
   FROM {{ ref('stg_silver_builds') }}
   WHERE dt = {{ run_day() }}
+    -- A day's build line is logged after the day; bounding built_at, the log table's
+    -- partition, skips every earlier day instead of reading the whole log.
+    AND built_at >= TIMESTAMP({{ run_day() }})
 )
 
 SELECT
