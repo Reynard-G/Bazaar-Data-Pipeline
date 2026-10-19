@@ -31,9 +31,15 @@ class Outcome(StrEnum):
 
     @property
     def ok(self) -> bool:
-        """The collector did its job. Anything else answers 500, or exits non-zero from the
-        CLI, so the failure shows up in monitoring."""
+        """The collector did its job. Anything else exits non-zero from the CLI, and every
+        failure is an ERROR line in the fetch log, which the alerts count."""
         return self in (Outcome.STORED, Outcome.DUPLICATE, Outcome.QUARANTINED)
+
+    @property
+    def source_failed(self) -> bool:
+        """Hypixel could not be reached or answered an error. Fetching the same book again
+        within seconds rarely helps during an outage and only adds load."""
+        return self in (Outcome.HTTP_ERROR, Outcome.NETWORK_ERROR)
 
     @property
     def severity(self) -> str:

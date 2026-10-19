@@ -119,7 +119,8 @@ class CollectorHandler(BaseHTTPRequestHandler):
                 response["retry_error"] = repr(exc)
                 sys.stderr.write(f"retry not scheduled after a stale {source_name} fetch: {exc!r}\n")
 
-        self._send_json(200 if record.outcome.ok else 500, response)
+        # Cloud Tasks retries any status but 2xx, so only a failure of our own answers 500.
+        self._send_json(200 if record.outcome.ok or record.outcome.source_failed else 500, response)
 
     def _handle_enqueue(self, parsed) -> None:
         source_name = self._resolve_source(parsed)

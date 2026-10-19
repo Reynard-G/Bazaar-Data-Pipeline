@@ -5,10 +5,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.servers import request, running
-from tests.test_core import FakeFetcher, bazaar_body, response
+from tests.test_core import BrokenSink, FakeFetcher, bazaar_body, response
 
 from collector.__main__ import CollectorHandler, CollectorHTTPServer
 from collector.core import FetchRecord, Outcome
+from collector.fetch import FetchError
 from collector.fanout import DEFAULT_OFFSETS, TaskFanout, needs_retry, parse_offsets
 from collector.sinks import LocalSink
 from collector.sources import SOURCES
@@ -376,3 +377,27 @@ def test_collect_rejects_a_malformed_attempt(tmp_path):
 
     assert status == 400
     assert "attempt" in body["error"]
+
+
+def collect_once(fetcher, sink) -> tuple[int, dict]:
+    server = CollectorHTTPServer(("127.0.0.1", 0), CollectorHandler, fetcher, sink, "bazaar", StubFanout())
+    with running(server) as port:
+        return request(port, "POST", "/collect?source=bazaar")
+
+
+def test_collect_answers_200_when_hypixel_cannot_be_reached(tmp_path):
+    status, body = collect_once(FakeFetcher(FetchError("ConnectTimeout: timed out")), LocalSink(tmp_path))
+
+    assert (status, body["outcome"]) == (200, "network_error")
+
+
+def test_collect_answers_200_when_hypixel_answers_an_error(tmp_path):
+    status, body = collect_once(FakeFetcher(response(b"Service Unavailable", status=503)), LocalSink(tmp_path))
+
+    assert (status, body["outcome"]) == (200, "http_error")
+
+
+def test_collect_answers_500_when_our_write_fails():
+    status, body = collect_once(FakeFetcher(response(bazaar_body())), BrokenSink())
+
+    assert (status, body["outcome"]) == (500, "sink_error")
