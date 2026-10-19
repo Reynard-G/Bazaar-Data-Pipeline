@@ -2,7 +2,7 @@ models:
   - name: fct_missed_snapshots
     description: >
       Every book Hypixel published on the day that the lake does not hold, with its cause
-      (design doc section 6; the logic of analysis/completeness.sql). Causes in precedence:
+      (design doc section 6; ported from analysis/completeness.sql, retired 2026-10-19). Causes in precedence:
       source_unavailable (a fetch in the book's 20 s window failed with an HTTP or network
       error), published_late (a fetch was served the previous book), sink_failed (the write
       failed), no_fetch (no run), unexplained (anything else, such as a quarantined run).

@@ -57,8 +57,16 @@ Every figure here comes from production data, not from projection.
 | 2026-09-25 | 4,319 | 99.98% |
 | **First seven days** | **29,673** | **98.13%** |
 
-[`analysis/completeness.sql`](analysis/completeness.sql) attributes every missed snapshot
-to a cause from the fetch log. Of the 567 missed over these seven days, 380 fall in one
+Every missed snapshot is attributed to a cause from the fetch log by
+[`fct_missed_snapshots`](gold/models/marts/pipeline/daily/fct_missed_snapshots.sql), built
+nightly with the rest of gold and shown on the Pipeline Health dashboard; it replaced a
+one-off query in October after matching it on every day for 30 days. Over the first 30 days,
+2026-09-19 to 10-18, the lake holds 128,376 of the 129,600 books Hypixel published: 99.06%
+coverage against the 99% target. Collector availability was 99.83% against 99.9%, most of
+the shortfall 150 books between 03:00 and 08:00 UTC on 2026-10-16 that were never
+dispatched for a fetch.
+
+Of the 567 missed over the first seven days, 380 fall in one
 2 h 10 min window on 2026-09-22 when Hypixel answered every request with HTTP 502 or 504;
 without that day, coverage was 99.37%. Another 166 were fetches that ran a few seconds
 after publication and were served the previous book. On 2026-09-23 the collector moved

@@ -1,9 +1,10 @@
 {#
     Every book Hypixel published on the day built that the lake does not hold, with its
-    cause: the logic of analysis/completeness.sql, which this replaces. A capture is a bazaar
-    run logged stored or duplicate. A gap of more than 30 s between consecutive captures
-    hides a book every 20 s; less is publication jitter. Captures are read from the day
-    before to the day after, so a gap across midnight is measured whole.
+    cause: the logic of analysis/completeness.sql, retired 2026-10-19 after this matched it
+    on all 30 days of the first SLO window. A capture is a bazaar run logged stored or
+    duplicate. A gap of more than 30 s between consecutive captures hides a book every 20 s;
+    less is publication jitter. Captures are read from the day before to the day after, so a
+    gap across midnight is measured whole.
 #}
 {{ config(partitions=[run_day()]) }}
 
