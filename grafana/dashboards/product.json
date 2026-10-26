@@ -137,7 +137,7 @@
                      "editorMode": "code",
                      "format": 0,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
                    },
                    {
                      "refId": "A",
@@ -199,7 +199,7 @@
                      "editorMode": "code",
                      "format": 0,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
                    },
                    {
                      "refId": "A",
@@ -261,7 +261,7 @@
                      "editorMode": "code",
                      "format": 0,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
                    },
                    {
                      "refId": "A",
@@ -341,7 +341,7 @@
                      "editorMode": "code",
                      "format": 0,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
                    },
                    {
                      "refId": "A",
@@ -413,7 +413,7 @@
       "type": "timeseries",
       "title": "Spread at close (sell offer minus buy order), ${grain}",
       "description": "Before tax. NULL when either side is empty.",
-      "gridPos": {"x": 0, "y": 56, "w": 12, "h": 7},
+      "gridPos": {"x": 0, "y": 49, "w": 12, "h": 7},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -433,7 +433,7 @@
       "type": "timeseries",
       "title": "Snapshots per bucket, ${grain}",
       "description": "A collection gap lowers both lines; a product missing from snapshots lowers only its own.",
-      "gridPos": {"x": 12, "y": 56, "w": 12, "h": 7},
+      "gridPos": {"x": 12, "y": 49, "w": 12, "h": 7},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -453,7 +453,7 @@
       "type": "timeseries",
       "title": "${product:text}: net margin after tax at each hour's close",
       "description": "Sell offer x (1 - tax) - buy order, over the buy order. The tax is the one in force at the hour's last snapshot.",
-      "gridPos": {"x": 0, "y": 63, "w": 24, "h": 8},
+      "gridPos": {"x": 0, "y": 56, "w": 24, "h": 8},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -482,7 +482,7 @@
                      "editorMode": "code",
                      "format": 0,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
                    },
                    {
                      "refId": "A",
@@ -543,7 +543,7 @@
       "type": "state-timeline",
       "title": "${product:text}: margin open or closed after tax",
       "description": "Open while the net margin after tax is above 0 at a snapshot. A crossed snapshot is skipped and one missed publication bridged; blank after a collection gap or past the last gold snapshot. Design doc 3.3.7.",
-      "gridPos": {"x": 0, "y": 71, "w": 24, "h": 4},
+      "gridPos": {"x": 0, "y": 64, "w": 24, "h": 4},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -571,7 +571,7 @@
       "type": "timeseries",
       "title": "Top-of-book competition per hour",
       "description": "Outbids of the best buy order and undercuts of the best sell offer, per hour observed. A move reversed within 20 seconds is invisible, so these are lower bounds.",
-      "gridPos": {"x": 0, "y": 75, "w": 12, "h": 8},
+      "gridPos": {"x": 0, "y": 68, "w": 12, "h": 8},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -591,7 +591,7 @@
       "type": "timeseries",
       "title": "Median time a best price held",
       "description": "Over runs that both started and ended with an observed move, by the hour they started.",
-      "gridPos": {"x": 12, "y": 75, "w": 12, "h": 8},
+      "gridPos": {"x": 12, "y": 68, "w": 12, "h": 8},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -611,7 +611,7 @@
       "type": "table",
       "title": "Median spread at the hourly close, by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
       "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
-      "gridPos": {"x": 0, "y": 83, "w": 24, "h": 9},
+      "gridPos": {"x": 0, "y": 76, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -635,7 +635,7 @@
       "type": "table",
       "title": "Instant buys per hour, mean by hour and weekday (${__timezone}, 28 days to ${patterns_through})",
       "description": "Over the 28 days to the date in the title, relabelled from UTC to the dashboard's time zone at its offset today; a half-hour zone such as India's shows no cells. Blank cells were observed on fewer than 3 days; the ALL row fills first.",
-      "gridPos": {"x": 0, "y": 92, "w": 24, "h": 9},
+      "gridPos": {"x": 0, "y": 85, "w": 24, "h": 9},
       "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
       "targets": [
         {
@@ -668,7 +668,7 @@
                      "editorMode": "code",
                      "format": 1,
                      "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT\n  band_start AS time,\n  CONCAT(parity, '|', mayor) AS mayor,\n  REPLACE(mayor, ' ', '_') AS mayor_page,\n  -- perks are missing only for terms seeded before elections were fetched\n  CONCAT('Perks: ', IFNULL(mayor_perks, 'unknown')) AS perks_line,\n  IF(minister IS NULL, 'No minister', CONCAT('Minister ', minister, IFNULL(CONCAT(': ', minister_perk), ''))) AS minister_line,\n  REPLACE(IFNULL(minister, mayor), ' ', '_') AS minister_page\nFROM bands\nUNION ALL\nSELECT MAX(band_end), NULL, NULL, NULL, NULL, NULL FROM bands\nORDER BY time"
+                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT\n  band_start AS time,\n  CONCAT(parity, '|', mayor) AS mayor,\n  REPLACE(mayor, ' ', '_') AS mayor_page,\n  -- perks are missing only for terms seeded before elections were fetched\n  CONCAT('Perks: ', IFNULL(mayor_perks, 'unknown')) AS perks_line,\n  IF(minister IS NULL, 'No minister', CONCAT('Minister ', minister, IFNULL(CONCAT(': ', minister_perk), ''))) AS minister_line,\n  REPLACE(IFNULL(minister, mayor), ' ', '_') AS minister_page\nFROM bands\nUNION ALL\nSELECT MAX(band_end), NULL, NULL, NULL, NULL, NULL FROM bands\nORDER BY time"
                    }
                  ],
       "fieldConfig": {
@@ -731,50 +731,6 @@
                    "legend": {"showLegend": false},
                    "tooltip": {"mode": "single", "sort": "none", "maxWidth": 520}
                  }
-    },
-    {
-      "id": 18,
-      "type": "table",
-      "title": "Mayors and perks",
-      "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
-      "gridPos": {"x": 0, "y": 49, "w": 24, "h": 7},
-      "description": "Every mayor term in the range, newest first: the mayor's perks, and the minister with the minister's perk. Perks are unknown for terms that began before elections were recorded (2026-09-27).",
-      "targets": [
-                   {
-                     "refId": "mayor_perks",
-                     "datasource": {"type": "grafana-bigquery-datasource", "uid": "bazaar-bigquery"},
-                     "editorMode": "code",
-                     "format": 1,
-                     "rawQuery": true,
-                     "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT\n  term_start AS term_from,\n  mayor,\n  IFNULL(mayor_perks, 'unknown') AS perks,\n  IF(minister IS NULL, NULL, CONCAT(minister, IFNULL(CONCAT(': ', minister_perk), ''))) AS minister\nFROM bands\nORDER BY term_from DESC"
-                   }
-                 ],
-      "fieldConfig": {
-                       "defaults": {},
-                       "overrides": [
-                                      {
-                                        "matcher": {"id": "byName", "options": "term_from"},
-                                        "properties": [
-                                                        {"id": "displayName", "value": "From (UTC)"},
-                                                        {"id": "unit", "value": "dateTimeAsIsoNoDateIfToday"},
-                                                        {"id": "custom.width", "value": 170}
-                                                      ]
-                                      },
-                                      {
-                                        "matcher": {"id": "byName", "options": "mayor"},
-                                        "properties": [{"id": "displayName", "value": "Mayor"}, {"id": "custom.width", "value": 110}]
-                                      },
-                                      {
-                                        "matcher": {"id": "byName", "options": "perks"},
-                                        "properties": [{"id": "displayName", "value": "Perks"}]
-                                      },
-                                      {
-                                        "matcher": {"id": "byName", "options": "minister"},
-                                        "properties": [{"id": "displayName", "value": "Minister"}, {"id": "custom.width", "value": 320}]
-                                      }
-                                    ]
-                     },
-      "options": {"showHeader": true, "cellHeight": "sm"}
     }
   ]
 }

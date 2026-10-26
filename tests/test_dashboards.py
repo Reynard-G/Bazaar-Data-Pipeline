@@ -51,7 +51,7 @@ def test_live_flips_copies_match_gold(name, copy_pattern):
 
 
 WIKI = "https://hypixelskyblock.minecraft.wiki/w/"
-MAYOR_REFIDS = {"mayors": "mayor_bands", "mayor_strip": "mayor_strip", "mayor_perks": "mayor_perks"}
+MAYOR_REFIDS = {"mayors": "mayor_bands", "mayor_strip": "mayor_strip"}
 MAYOR_DASHBOARDS = ["market", "product"]
 BAND_MATCHERS = (".*(even|odd).*", ".*even.*", ".*odd.*")
 
@@ -155,15 +155,26 @@ def test_banded_series_have_pinned_names(name, panel_id, series):
         assert {"displayName", "color"} <= pinned.get(f".*{field}.*", set()), field
 
 
-def test_product_stack_is_strip_prices_volumes_table():
+def test_product_stack_is_strip_prices_volumes():
     board = dashboard("product")
     ordered = sorted(panels(board), key=lambda panel: (panel["gridPos"]["y"], panel["gridPos"]["x"]))
     strip = with_target(board, "mayor_strip")[0]
-    table = with_target(board, "mayor_perks")[0]
     start = ordered.index(strip)
 
     assert {panel["id"] for panel in with_target(board, "mayors")} == {3, 4, 5, 6, 10}
-    assert [panel["id"] for panel in ordered[start:start + 7]] == [strip["id"], 3, 4, 5, 6, 10, table["id"]]
+    assert [panel["id"] for panel in ordered[start:start + 6]] == [strip["id"], 3, 4, 5, 6, 10]
+
+
+@pytest.mark.parametrize("name", MAYOR_DASHBOARDS)
+def test_perks_show_only_in_the_strip_tooltip(name):
+    assert with_target(dashboard(name), "mayor_perks") == []
+
+
+@pytest.mark.parametrize("title", ["Top movers, last gold hour", "Most traded, last 7 days"])
+def test_market_tables_are_full_width(title):
+    panel = next(panel for panel in panels(dashboard("market")) if panel["title"] == title)
+
+    assert (panel["gridPos"]["x"], panel["gridPos"]["w"]) == (0, 24)
 
 
 @pytest.mark.parametrize("title", ["Top movers, last gold hour", "Most traded, last 7 days"])

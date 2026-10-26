@@ -31,7 +31,6 @@ bands AS (
      FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,
     (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')
      FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,
-    term_start,
     GREATEST(term_start, $__timeFrom()) AS band_start,
     LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end
   FROM terms
