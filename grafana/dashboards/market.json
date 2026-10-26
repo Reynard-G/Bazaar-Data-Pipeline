@@ -728,7 +728,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt = DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.book_change_24h_pct,\n  hourly.buy_change_24h_pct,\n  hourly.sell_change_24h_pct,\n  hourly.is_above_popup_band,\n  hourly.is_below_dump_band,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = DATE($__timeTo())\n  AND NOT COALESCE(hourly.is_thin, TRUE)\n  AND hourly.book_change_24h_pct IS NOT NULL\nORDER BY ABS(hourly.book_change_24h_pct) DESC, hourly.product_id\nLIMIT 25"
+          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.book_change_24h_pct,\n  hourly.buy_change_24h_pct,\n  hourly.sell_change_24h_pct,\n  hourly.is_above_popup_band,\n  hourly.is_below_dump_band,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n  AND NOT COALESCE(hourly.is_thin, TRUE)\n  AND hourly.book_change_24h_pct IS NOT NULL\nORDER BY ABS(hourly.book_change_24h_pct) DESC, hourly.product_id\nLIMIT 25"
         }
       ],
       "fieldConfig": {
@@ -889,7 +889,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt = DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d,\n  hourly.instant_buys_7d + hourly.instant_sells_7d AS traded_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = DATE($__timeTo())\nORDER BY traded_7d DESC, hourly.product_id\nLIMIT 25"
+          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d,\n  hourly.instant_buys_7d + hourly.instant_sells_7d AS traded_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())\nORDER BY traded_7d DESC, hourly.product_id\nLIMIT 25"
         }
       ],
       "fieldConfig": {

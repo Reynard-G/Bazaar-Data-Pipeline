@@ -164,3 +164,12 @@ def test_product_stack_is_strip_prices_volumes_table():
 
     assert {panel["id"] for panel in with_target(board, "mayors")} == {3, 4, 5, 6, 10}
     assert [panel["id"] for panel in ordered[start:start + 7]] == [strip["id"], 3, 4, 5, 6, 10, table["id"]]
+
+
+@pytest.mark.parametrize("title", ["Top movers, last gold hour", "Most traded, last 7 days"])
+def test_market_tables_fall_back_to_the_last_built_day(title):
+    # Between midnight UTC and the nightly build the range's last day has no partition yet.
+    sql = next(panel for panel in panels(dashboard("market")) if panel["title"] == title)["targets"][0]["rawSql"]
+
+    assert sql.count("dt BETWEEN DATE_SUB(DATE($__timeTo()), INTERVAL 1 DAY) AND DATE($__timeTo())") == 2
+    assert "dt = DATE($__timeTo())" not in sql
