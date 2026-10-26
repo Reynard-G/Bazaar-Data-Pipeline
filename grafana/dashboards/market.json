@@ -1,0 +1,957 @@
+{
+  "uid": "bazaar-market",
+  "title": "Bazaar: Market",
+  "description": "Dashboard C (design doc 3.4.1), public: the Hypixel Skyblock Bazaar over the last 30 complete UTC days, from the pipeline's gold tables, with the pipeline's own service levels. Current to the last complete UTC day.",
+  "tags": [
+    "bazaar",
+    "gold"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 1,
+  "time": {
+    "from": "now-30d/d",
+    "to": "now-1d/d"
+  },
+  "templating": {
+    "list": []
+  },
+  "links": [],
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Gold as of",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "The last complete UTC day in gold. Every panel shows the 30 complete days up to it; the page is rebuilt each night.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT FORMAT_DATE('%Y-%m-%d', MAX(dt)) AS gold_as_of\nFROM `gold.fct_market_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Coverage",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "Books captured over books published in the range. Target 99% over 30 days. Green at 99% and above, orange from 98%, red below.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT SUM(captured_snapshots) / SUM(expected_snapshots) AS coverage\nFROM `gold.fct_pipeline_health_daily`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.98
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Collector availability",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "Books lost to our own machinery (no fetch, failed write) excluded. Target 99.9%. Green at 99.9% and above, orange from 99.5%, red below.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT 1 - SUM(missed_no_fetch + missed_sink_failed) / SUM(expected_snapshots) AS availability\nFROM `gold.fct_pipeline_health_daily`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.995
+              },
+              {
+                "color": "green",
+                "value": 0.999
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 3
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "p95 source lag, last day",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "description": "95th percentile of fetch time minus the book's lastUpdated, stored runs. Target 25 s. Green under 20 s, orange to 25 s, red from 25 s.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT source_lag_p95_ms / 1000 AS seconds\nFROM `gold.fct_pipeline_health_daily`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\nORDER BY dt DESC\nLIMIT 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 20
+              },
+              {
+                "color": "red",
+                "value": 25
+              }
+            ]
+          },
+          "color": {
+            "mode": "thresholds"
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 5,
+      "type": "state-timeline",
+      "title": "",
+      "description": "The mayor in office over the last 30 complete days. Click a term for its perks and minister; each line opens the community wiki.",
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 3
+      },
+      "targets": [
+        {
+          "refId": "mayor_strip",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT\n  band_start AS time,\n  CONCAT(parity, '|', mayor) AS mayor,\n  REPLACE(mayor, ' ', '_') AS mayor_page,\n  -- perks are missing only for terms seeded before elections were fetched\n  CONCAT('Perks: ', IFNULL(mayor_perks, 'unknown')) AS perks_line,\n  IF(minister IS NULL, 'No minister', CONCAT('Minister ', minister, IFNULL(CONCAT(': ', minister_perk), ''))) AS minister_line,\n  REPLACE(IFNULL(minister, mayor), ' ', '_') AS minister_page\nFROM bands\nUNION ALL\nSELECT MAX(band_end), NULL, NULL, NULL, NULL, NULL FROM bands\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 20,
+            "lineWidth": 0,
+            "axisWidth": 100
+          },
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "transparent"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mayor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mayor"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^even\\|(.*)$/",
+                      "result": {
+                        "text": "$1",
+                        "color": "#8C8C8C",
+                        "index": 0
+                      }
+                    }
+                  },
+                  {
+                    "type": "regex",
+                    "options": {
+                      "pattern": "/^odd\\|(.*)$/",
+                      "result": {
+                        "text": "$1",
+                        "color": "#4E79A7",
+                        "index": 1
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "${__data.fields[\"perks_line\"]}",
+                    "url": "https://hypixelskyblock.minecraft.wiki/w/${__data.fields[\"mayor_page\"]}",
+                    "targetBlank": true
+                  },
+                  {
+                    "title": "${__data.fields[\"minister_line\"]}",
+                    "url": "https://hypixelskyblock.minecraft.wiki/w/${__data.fields[\"minister_page\"]}",
+                    "targetBlank": true
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^(mayor_page|perks_line|minister_line|minister_page)$/"
+            },
+            "properties": [
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": true
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showValue": "always",
+        "alignValue": "center",
+        "rowHeight": 1,
+        "mergeValues": true,
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single",
+          "sort": "none",
+          "maxWidth": 520
+        }
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Market volume per hour, coins at 7-day average prices",
+      "description": "Instant buys and sells across the whole Bazaar each hour: every product's estimated hourly volume times its 7-day average price, summed. An activity index in coins at average prices, not coins that changed hands. The shading marks mayor terms.",
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 24,
+        "h": 9
+      },
+      "targets": [
+        {
+          "refId": "mayors",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 0,
+          "rawQuery": true,
+          "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT point.time, parity, point.in_office\nFROM bands, UNNEST([\n  STRUCT(band_start AS time, 1 AS in_office),\n  STRUCT(TIMESTAMP_SUB(band_end, INTERVAL 1 SECOND), 1),\n  -- the explicit null ends the band; without it Grafana joins it to the same parity's next term\n  STRUCT(band_end, NULL)\n]) AS point\nORDER BY time"
+        },
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT hour_start AS time, instant_buys_notional AS instant_buys, instant_sells_notional AS instant_sells\nFROM `gold.fct_market_hourly`\nWHERE dt BETWEEN DATE($__timeFrom()) AND DATE($__timeTo())\nORDER BY time"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "axisWidth": 100
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*(even|odd).*"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "hidden"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.stacking",
+                "value": {
+                  "mode": "none",
+                  "group": "A"
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 20
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 0
+              },
+              {
+                "id": "custom.lineInterpolation",
+                "value": "stepAfter"
+              },
+              {
+                "id": "custom.spanNulls",
+                "value": false
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "never"
+              },
+              {
+                "id": "custom.hideFrom",
+                "value": {
+                  "legend": true,
+                  "tooltip": true,
+                  "viz": false
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*even.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#8C8C8C"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*odd.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#4E79A7"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*instant_buys.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Instant buys"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*instant_sells.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#F28E2B"
+                }
+              },
+              {
+                "id": "displayName",
+                "value": "Instant sells"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "table",
+      "title": "Mayors and perks",
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 7
+      },
+      "description": "Every mayor term in the range, newest first: the mayor's perks, and the minister with the minister's perk. Perks are unknown for terms that began before elections were recorded (2026-09-27).",
+      "targets": [
+        {
+          "refId": "mayor_perks",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH changes AS (\n  SELECT\n    mayor_name,\n    minister_name,\n    perks,\n    valid_from,\n    valid_to,\n    IF(mayor_name IS DISTINCT FROM LAG(mayor_name) OVER (ORDER BY valid_from), 1, 0) AS starts_term\n  FROM `gold.dim_trading_regime`\n),\nnumbered AS (\n  SELECT *, SUM(starts_term) OVER (ORDER BY valid_from) AS term_number FROM changes\n),\nterms AS (\n  SELECT\n    term_number,\n    ANY_VALUE(mayor_name) AS mayor,\n    ARRAY_AGG(minister_name IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS minister,\n    ARRAY_AGG(perks IGNORE NULLS ORDER BY valid_from DESC LIMIT 1)[SAFE_OFFSET(0)] AS perks,\n    MIN(valid_from) AS term_start,\n    IF(COUNTIF(valid_to IS NULL) > 0, NULL, MAX(valid_to)) AS term_end\n  FROM numbered\n  GROUP BY term_number\n),\nbands AS (\n  SELECT\n    IF(MOD(term_number, 2) = 0, 'even', 'odd') AS parity,\n    mayor,\n    minister,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MAYOR: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MAYOR: ')) AS mayor_perks,\n    (SELECT STRING_AGG(REGEXP_REPLACE(perk, r'^MINISTER: ', ''), ', ')\n     FROM UNNEST(SPLIT(perks, ', ')) AS perk WHERE STARTS_WITH(perk, 'MINISTER: ')) AS minister_perk,\n    term_start,\n    GREATEST(term_start, $__timeFrom()) AS band_start,\n    LEAST(COALESCE(term_end, $__timeTo()), $__timeTo()) AS band_end\n  FROM terms\n  WHERE mayor IS NOT NULL\n    AND term_start < $__timeTo()\n    AND (term_end IS NULL OR term_end > $__timeFrom())\n)\nSELECT\n  term_start AS term_from,\n  mayor,\n  IFNULL(mayor_perks, 'unknown') AS perks,\n  IF(minister IS NULL, NULL, CONCAT(minister, IFNULL(CONCAT(': ', minister_perk), ''))) AS minister\nFROM bands\nORDER BY term_from DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "term_from"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "From (UTC)"
+              },
+              {
+                "id": "unit",
+                "value": "dateTimeAsIsoNoDateIfToday"
+              },
+              {
+                "id": "custom.width",
+                "value": 170
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "mayor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Mayor"
+              },
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "perks"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Perks"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "minister"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Minister"
+              },
+              {
+                "id": "custom.width",
+                "value": 320
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 8,
+      "type": "table",
+      "title": "Top movers, last gold hour",
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 12,
+        "h": 11
+      },
+      "description": "The products whose order book moved most over the 24 hours to the last gold hour, thin markets left out. Book change is the mid price; the flags mark a sell offer above twice, or a buy order below half, the 7-day average.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt = DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.book_change_24h_pct,\n  hourly.buy_change_24h_pct,\n  hourly.sell_change_24h_pct,\n  hourly.is_above_popup_band,\n  hourly.is_below_dump_band,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = DATE($__timeTo())\n  AND NOT COALESCE(hourly.is_thin, TRUE)\n  AND hourly.book_change_24h_pct IS NOT NULL\nORDER BY ABS(hourly.book_change_24h_pct) DESC, hourly.product_id\nLIMIT 25"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(instant_buys_7d|instant_sells_7d)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*_change_24h_pct"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Product"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "book_change_24h_pct"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Book, 24h"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "buy_change_24h_pct"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Buy order, 24h"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sell_change_24h_pct"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Sell offer, 24h"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "is_above_popup_band"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Above 2x average"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "is_below_dump_band"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Below 0.5x average"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "instant_buys_7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Instant buys, 7 days"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "instant_sells_7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Instant sells, 7 days"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Most traded, last 7 days",
+      "datasource": {
+        "type": "grafana-bigquery-datasource",
+        "uid": "bazaar-bigquery"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 23,
+        "w": 12,
+        "h": 11
+      },
+      "description": "Units traded in the 7 days to the last gold hour, by Hypixel's own weekly totals: instant buys plus instant sells.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "WITH last_hour AS (\n  SELECT MAX(hour_start) AS hour_start FROM `gold.fct_product_hourly` WHERE dt = DATE($__timeTo())\n)\nSELECT\n  products.display_name,\n  hourly.instant_buys_7d,\n  hourly.instant_sells_7d,\n  hourly.instant_buys_7d + hourly.instant_sells_7d AS traded_7d\nFROM `gold.fct_product_hourly` AS hourly\nJOIN last_hour USING (hour_start)\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = DATE($__timeTo())\nORDER BY traded_7d DESC, hourly.product_id\nLIMIT 25"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Product"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "instant_buys_7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Instant buys, 7 days"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "instant_sells_7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Instant sells, 7 days"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "traded_7d"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Traded, 7 days"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      }
+    }
+  ]
+}

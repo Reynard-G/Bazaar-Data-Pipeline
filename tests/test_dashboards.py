@@ -1,6 +1,10 @@
 """The Live flips panel scores Hypixel's book in a Grafana SQL expression. bazaar-grafana
 cannot read the trading rules seed or dbt's vars, so the expression carries copies of them,
 and these tests fail when a copy drifts from gold.
+
+Panels that show mayor terms carry copies of grafana/queries/mayor_*.sql, since dashboard JSON
+cannot include files; the mayor tests fail when a copy drifts, and the market tests keep the
+public dashboard C free of anything a logged-out viewer could use to bypass BigQuery's cache.
 """
 
 import csv
@@ -44,3 +48,105 @@ def test_live_flips_copies_match_gold(name, copy_pattern):
 
     assert copy, f"the Live flips expression no longer holds its copy of {name}"
     assert float(copy.group(1)) == gold_value(name)
+
+
+WIKI = "https://hypixelskyblock.minecraft.wiki/w/"
+MAYOR_REFIDS = {"mayors": "mayor_bands", "mayor_strip": "mayor_strip", "mayor_perks": "mayor_perks"}
+MAYOR_DASHBOARDS = ["market"]
+BAND_MATCHERS = (".*(even|odd).*", ".*even.*", ".*odd.*")
+
+
+def dashboard(name):
+    return json.loads((ROOT / f"grafana/dashboards/{name}.json").read_text())
+
+
+def panels(board):
+    return [panel for top in board["panels"] for panel in [top, *top.get("panels", [])]]
+
+
+def query(name):
+    return (ROOT / f"grafana/queries/{name}.sql").read_text().rstrip("\n")
+
+
+def with_target(board, ref_id):
+    return [panel for panel in panels(board) if ref_id in {target.get("refId") for target in panel.get("targets", [])}]
+
+
+def band_overrides(panel):
+    return [override for override in panel["fieldConfig"]["overrides"] if override["matcher"]["options"] in BAND_MATCHERS]
+
+
+def test_mayor_queries_share_one_terms_definition():
+    texts = {name: query(name) for name in MAYOR_REFIDS.values()}
+
+    assert all(text.count("\n)\nSELECT") == 1 for text in texts.values())
+    assert len({text.split("\n)\nSELECT")[0] for text in texts.values()}) == 1
+
+
+@pytest.mark.parametrize("name", MAYOR_DASHBOARDS)
+def test_mayor_copies_match_their_query(name):
+    targets = [target for panel in panels(dashboard(name)) for target in panel.get("targets", [])
+               if target.get("refId") in MAYOR_REFIDS]
+
+    assert {target["refId"] for target in targets} == set(MAYOR_REFIDS)
+    for target in targets:
+        assert target["rawSql"] == query(MAYOR_REFIDS[target["refId"]]), target["refId"]
+
+
+@pytest.mark.parametrize("name", MAYOR_DASHBOARDS)
+def test_mayor_panels_line_up(name):
+    board, market = dashboard(name), dashboard("market")
+    reference_bands = band_overrides(with_target(market, "mayors")[0])
+    reference_strip = with_target(market, "mayor_strip")[0]
+
+    assert len(reference_bands) == 3
+    for panel in with_target(board, "mayors") + with_target(board, "mayor_strip"):
+        assert (panel["gridPos"]["x"], panel["gridPos"]["w"]) == (0, 24), panel["id"]
+        assert panel["fieldConfig"]["defaults"]["custom"]["axisWidth"] == 100, panel["id"]
+    for panel in with_target(board, "mayors"):
+        assert band_overrides(panel) == reference_bands, panel["id"]
+    for panel in with_target(board, "mayor_strip"):
+        assert panel["fieldConfig"] == reference_strip["fieldConfig"], panel["id"]
+        assert panel["options"] == reference_strip["options"], panel["id"]
+
+
+def test_market_is_public_safe():
+    board = dashboard("market")
+
+    assert board["templating"]["list"] == []
+    assert board["links"] == []
+    assert board["time"] == {"from": "now-30d/d", "to": "now-1d/d"}
+    assert board["timezone"] == "utc"
+    for panel in panels(board):
+        assert "links" not in panel, panel["id"]
+        if panel["type"] != "row":
+            assert panel.get("description"), panel["id"]
+        for target in panel.get("targets", []):
+            assert "CURRENT_" not in target["rawSql"], panel["id"]
+            if "`gold.fct_" in target["rawSql"]:
+                assert "dt BETWEEN" in target["rawSql"] or "dt =" in target["rawSql"], panel["id"]
+        field_config = panel.get("fieldConfig", {})
+        links = field_config.get("defaults", {}).get("links", []) + [
+            link for override in field_config.get("overrides", []) for prop in override["properties"]
+            if prop["id"] == "links" for link in prop["value"]]
+        assert all(link["url"].startswith(WIKI) for link in links), panel["id"]
+
+
+@pytest.mark.parametrize("title", ["Coverage", "Collector availability", "p95 source lag, last day"])
+def test_market_slo_stats_match_dashboard_d(title):
+    def stat_sql(name):
+        return next(panel for panel in panels(dashboard(name)) if panel["title"] == title)["targets"][0]["rawSql"]
+
+    assert stat_sql("market") == stat_sql("health")
+
+
+@pytest.mark.parametrize(("name", "panel_id", "series"), [
+    ("market", 6, ["instant_buys", "instant_sells"]),
+])
+def test_banded_series_have_pinned_names(name, panel_id, series):
+    panel = next(panel for panel in panels(dashboard(name)) if panel["id"] == panel_id)
+    pinned = {override["matcher"]["options"]: {prop["id"] for prop in override["properties"]}
+              for override in panel["fieldConfig"]["overrides"] if override["matcher"]["id"] == "byRegexp"}
+
+    for field in series:
+        assert {"displayName", "color"} <= pinned.get(f".*{field}.*", set()), field
