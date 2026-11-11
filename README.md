@@ -20,7 +20,7 @@ act on.
 | Gold marts (dbt on BigQuery) | Built nightly since 2026-10-14: candles, hourly product and market tables, margin episodes, the flip mart and the pipeline SLO |
 | Orchestration | Cloud Workflows runs silver then dbt each night at 01:00 UTC, and backfills as parallel job executions |
 | Dashboards (Grafana Cloud) | Flip Finder, Product and Pipeline Health, and a public [Market page](https://calmcookie2755.grafana.net/public-dashboards/0ead57d66927403686a43a456a791b5b) |
-| Outage drill | Next |
+| Outage drill | Done 2026-11-11: a 20-minute stop alerted 15.6 minutes after the last fetch |
 | Reconciliation | Set aside: the independent Bazaar history's API needs a paid subscription |
 
 ## Architecture
@@ -213,7 +213,7 @@ tests/       Unit, contract, end-to-end and dashboard tests (196)
 1. **Done:** gold marts in dbt on BigQuery, with margin episodes found by gaps-and-islands
    and a flip table answering "best flips as of time T"; the nightly run and backfills on
    Cloud Workflows; four Grafana dashboards, one of them public.
-2. **Next:** a deliberate collector outage to time its detection. A daily agreement check
-   against an independent Bazaar history is set aside: that history's API needs a paid
-   subscription.
+2. **Done 2026-11-11:** a deliberate 20-minute collector outage, which alerted 15.6 minutes
+   after the last fetch and cost 59 books. A daily agreement check against an independent
+   Bazaar history is set aside: that history's API needs a paid subscription.
 3. **Streaming (stretch):** rolling spreads computed from a live feed.
