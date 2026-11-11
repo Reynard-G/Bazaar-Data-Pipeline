@@ -16,10 +16,11 @@ act on.
 | Stage | State |
 | :--- | :--- |
 | Collector (bronze) | Live since 2026-09-18 |
-| Bronze to silver batch (DuckDB; PySpark until 2026-10-08) | Daily at 01:00 UTC since 2026-09-20 |
-| Gold marts (dbt on BigQuery) | In progress: candles, hourly tables, rankings and patterns built; margin episodes and the flip mart next |
-| Dashboards (Grafana Cloud) | Product and rankings dashboards on gold |
-| Orchestration, reconciliation | After gold |
+| Bronze to silver batch (DuckDB; PySpark until 2026-10-08) | Nightly since 2026-09-20 |
+| Gold marts (dbt on BigQuery) | Built nightly since 2026-10-14: candles, hourly product and market tables, margin episodes, the flip mart and the pipeline SLO |
+| Orchestration | Cloud Workflows runs silver then dbt each night at 01:00 UTC, and backfills as parallel job executions |
+| Dashboards (Grafana Cloud) | Flip Finder, Product and Pipeline Health, and a public [Market page](https://calmcookie2755.grafana.net/public-dashboards/0ead57d66927403686a43a456a791b5b) |
+| Reconciliation, outage drill | Next |
 
 ## Architecture
 
@@ -30,10 +31,12 @@ flowchart LR
   H[Hypixel Bazaar API] --> C
   C -->|raw gzipped JSON,<br/>keyed by source time| B[(GCS bronze)]
   C -->|one structured log line per run| L[(BigQuery ops<br/>fetch log)]
+  W[Cloud Workflows<br/>nightly] --> P
+  W --> G
   B --> P[Silver batch<br/>DuckDB on a Cloud Run job]
   P --> V[(GCS silver<br/>Parquet, zstd)]
   V -->|BigLake external tables| G[dbt gold marts<br/>BigQuery]
-  G --> D[Grafana dashboards]
+  G --> D[Grafana dashboards,<br/>one public]
 ```
 
 Data flows one way. The collector stores each response byte for byte and never rewrites
@@ -96,7 +99,9 @@ the same days in 258 to 683 seconds on 4 vCPU and 16 GiB, peaking at 11 to 13.8 
 
 **Cost.** About $2.40 a month at current volumes, modelled from measured request counts,
 latencies and object sizes, and mostly inside the free tier. Storage is the one cost that
-grows: bronze adds about 2 GB a day.
+grows: bronze adds about 2 GB a day. Cloud Run compute, measured over 2026-10-11 to 11-09,
+used 162,281 of the 180,000 vCPU-seconds free each month: 137,186 for the collector,
+18,812 for silver's 33 nightly builds and 6,283 for dbt.
 
 ## Design decisions
 
@@ -129,6 +134,10 @@ grows: bronze adds about 2 GB a day.
   books, products with no orders and books whose levels are out of order or unpriced go to
   an `exceptions` table. Products missing from the item catalogue, about half the market,
   are kept in the product dimension and flagged there.
+- **A public dashboard at a fixed cost.** The Market page's range is snapped to whole UTC
+  days and no query reads the clock, so each query's text is the same all day and BigQuery's
+  result cache serves every view after the first without billing. Viewers cannot change the
+  range.
 - **Bronze is kept indefinitely.** The API keeps no history, so deleted raw data is gone
   for good, not just from this bucket.
 
@@ -191,20 +200,18 @@ Build silver for the day just collected (UTC):
 ```text
 collector/   Cloud Run service: fetch, validate, store, fan out sub-minute tasks
 silver/      DuckDB batch: bronze to silver tables, quality checks
-gold/        dbt project on BigQuery: trading regime, volume, candles, marts, rankings
-grafana/     Dashboards as JSON, applied through Grafana's API
-infra/       BigQuery DDL: datasets and silver's external tables
+gold/        dbt project on BigQuery: trading regime, volume, candles, margin episodes, marts
+grafana/     Dashboards as JSON, applied through Grafana's API, and the queries they share
+infra/       BigQuery DDL (datasets, silver's external tables) and the Cloud Workflows
 analysis/    SQL over the fetch log (collection completeness)
-tests/       Unit, contract and end-to-end tests (165)
+tests/       Unit, contract, end-to-end and dashboard tests (196)
 ```
 
 ## Roadmap
 
-1. **Gold marts in dbt on BigQuery** (in progress): trading regime, traded volume, quote
-   candles, hourly product and market tables, rankings and hour-of-week patterns are
-   built. Next: margin episodes found with gaps-and-islands, and a flip table answering
-   "best flips as of time T".
-2. **Orchestration, reconciliation and monitoring:** Cloud Workflows running silver then
-   dbt each night, with backfills as parallel job executions, a daily agreement check against an independent Bazaar history, dashboards,
-   and a deliberate collector outage to time its detection.
+1. **Done:** gold marts in dbt on BigQuery, with margin episodes found by gaps-and-islands
+   and a flip table answering "best flips as of time T"; the nightly run and backfills on
+   Cloud Workflows; four Grafana dashboards, one of them public.
+2. **Next:** a daily agreement check against an independent Bazaar history, and a
+   deliberate collector outage to time its detection.
 3. **Streaming (stretch):** rolling spreads computed from a live feed.
