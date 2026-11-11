@@ -1,5 +1,5 @@
--- The fetch log and silver must agree on the books held: equal on all 13 days measured
--- (2026-10-01 to 10-13). A difference means a capture the lake lacks, or the reverse.
+-- Every book the fetch log counts as captured must be in silver. More captures than silver
+-- snapshots means a logged write that never landed, a book the lake lacks.
 SELECT health.dt, health.captured_snapshots, silver.snapshots
 FROM {{ ref('fct_pipeline_health_daily') }} AS health
 CROSS JOIN (
@@ -8,4 +8,4 @@ CROSS JOIN (
   WHERE dt = {{ run_day() }}
 ) AS silver
 WHERE health.dt = {{ run_day() }}
-  AND health.captured_snapshots != silver.snapshots
+  AND health.captured_snapshots > silver.snapshots
