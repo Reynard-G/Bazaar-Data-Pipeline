@@ -49,6 +49,27 @@ unit_tests:
       rows:
         - {product_id: B, margin_band: "10%+", episodes: 3, episodes_closed: 2, survival_0s: 1, survival_20s: 0.666667, survival_80s: 0.666667, survival_100s: 0, survival_180s: 0, survival_600s: 0, median_duration_seconds: 100}
 
+  - name: priors_match_a_closing_to_its_nearest_publication_step
+    description: >
+      Hypixel's publications are not exactly 20 s apart: in November 2026, 37% of episodes
+      lasted up to half a second more than a whole number of publications. J's first episode
+      lasted 20.2 s, one publication, and closed; its second lasted 60 s and closed. The
+      first counts as closed by the 20 s step, not the 40 s one: survival 0.5 from 20 s.
+    model: product_priors
+    overrides:
+      vars: {day: "2026-09-21"}
+    given:
+      - input: ref('fct_margin_runs')
+        rows:
+          - {product_id: J, run_start_at: "2026-09-20 08:00:00", run_end_at: "2026-09-20 08:00:20", is_open: false, snapshots: 2, dt: "2026-09-20"}
+          - {product_id: J, run_start_at: "2026-09-20 08:00:40", run_end_at: "2026-09-20 08:01:00.200", is_open: true, snapshots: 2, net_margin_pct_at_open: 0.2, tax_basis: reviewed, dt: "2026-09-20"}
+          - {product_id: J, run_start_at: "2026-09-20 08:01:20.200", run_end_at: "2026-09-20 09:00:20", is_open: false, snapshots: 178, dt: "2026-09-20"}
+          - {product_id: J, run_start_at: "2026-09-20 09:00:40", run_end_at: "2026-09-20 09:01:40", is_open: true, snapshots: 4, net_margin_pct_at_open: 0.2, tax_basis: reviewed, dt: "2026-09-20"}
+          - {product_id: J, run_start_at: "2026-09-20 09:02:00", run_end_at: "2026-09-20 09:02:20", is_open: false, snapshots: 2, dt: "2026-09-20"}
+    expect:
+      rows:
+        - {product_id: J, margin_band: "10%+", episodes: 2, episodes_closed: 2, survival_0s: 1, survival_20s: 0.5, survival_40s: 0.5, survival_60s: 0, survival_180s: 0}
+
   - name: priors_fill_rates_count_only_volume_before_midnight
     description: >
       C's episode at 1-3% opened at 23:40 and was still open at midnight. Before midnight its

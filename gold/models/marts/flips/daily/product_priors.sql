@@ -72,7 +72,9 @@ survival_by_step AS (
   LEFT JOIN closings
     ON closings.product_id = bands.product_id
     AND closings.margin_band = bands.margin_band
-    AND closings.duration_seconds <= step
+    -- Durations are whole publications, which are not exactly 20 s apart: a closing counts
+    -- at its nearest step, so one after 20.2 s has closed by 20 s.
+    AND closings.duration_seconds <= step + 10
   GROUP BY bands.product_id, bands.margin_band, step
 ),
 
