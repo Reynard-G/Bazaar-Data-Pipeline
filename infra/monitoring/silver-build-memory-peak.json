@@ -1,0 +1,30 @@
+{
+  "displayName": "Bazaar silver build near its memory limit",
+  "documentation": {
+    "content": "A silver build finished with a true memory peak above 90% of its 8 GiB limit, read by the job itself from the kernel (`memory_peak_gib` in its `silver build complete` line). Cloud Run's own memory metric samples once a minute and misses a peak shorter than that.\n\nThe same line splits the peak. `anon_at_peak_gib` is program memory, almost all DuckDB (4.2 to 4.4 GiB in the 2026-10-07 spike). `file_at_peak_gib` is page cache, about the size of the day's bronze read through the bucket mount (1.9 GiB), which the kernel reclaims before it kills anything. `shmem_at_peak_gib` and `scratch_peak_gib` are what DuckDB spilled to `/tmp`, which on Cloud Run is memory. Program memory plus spill at 100% gets the container killed, and 'Bazaar silver build failed' follows with no line to read.\n\n`DUCKDB_MEMORY_LIMIT` caps DuckDB's own buffers below the container's; raise it together with `--memory`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "silver build complete with memory_peak_gib > 7.2",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"bazaar-silver\" AND jsonPayload.message=\"silver build complete\" AND jsonPayload.memory_peak_gib>7.2",
+        "labelExtractors": {
+          "date": "EXTRACT(jsonPayload.date)",
+          "memory_peak_gib": "EXTRACT(jsonPayload.memory_peak_gib)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": {
+      "period": "3600s"
+    },
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

@@ -1,0 +1,34 @@
+{
+  "displayName": "Bazaar election fetch stopped",
+  "documentation": {
+    "content": "No election fetch has completed for 3 hours: three hourly fetches missed.\n\nThe election resource reports only the current mayor and minister, so a term that is not fetched while it is in force is lost for good, and with it the tax regime the gold layer needs for those hours. Terms last about five days, so act within a day.\n\nIf 'Bazaar items or election fetch failed' fired too, the fetches are running and failing: start from that alert's log lines. If it did not, nothing is attempting the fetch at all: check that Cloud Scheduler job `election-collector-hourly` exists and is enabled (`gcloud scheduler jobs describe election-collector-hourly --location us-central1`), then that the collector service is up. Duplicates count as fetched, so a resource whose lastUpdated freezes does not fire this.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "No election fetch for 3 hours",
+      "conditionAbsent": {
+        "filter": "metric.type=\"logging.googleapis.com/user/collector_election_fetched\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.service_name"
+            ]
+          }
+        ],
+        "duration": "10800s"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "86400s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

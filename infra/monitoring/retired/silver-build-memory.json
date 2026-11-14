@@ -1,0 +1,36 @@
+{
+  "displayName": "Bazaar silver build near its memory limit",
+  "documentation": {
+    "content": "A bazaar-silver execution used more than 90% of its 16 GiB memory limit for a minute. Full days peaked at 0.72 to 0.79 between 2026-09-20 and 2026-09-23, and the same data varies by 1 to 2 GiB between runs, so crossing 90% means the headroom is gone. At 100% the kernel kills the container and the build-failed alert follows.\n\nDo not simply raise `--memory`: 16 GiB is Cloud Run's ceiling at 4 vCPU. The container's filesystem is in memory, so Spark's spill counts against the same limit. Hourly chunking is the structural fix, but `gap_before_seconds` is computed over a day window and must be handled first.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "Memory utilization above 90% for a minute",
+      "conditionThreshold": {
+        "filter": "metric.type=\"run.googleapis.com/container/memory/utilizations\" AND resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"bazaar-silver\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_PERCENTILE_99",
+            "crossSeriesReducer": "REDUCE_MAX",
+            "groupByFields": [
+              "resource.label.job_name"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0.9,
+        "duration": "0s"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

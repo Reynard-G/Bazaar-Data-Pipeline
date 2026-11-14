@@ -1,0 +1,36 @@
+{
+  "displayName": "Bazaar silver build failed",
+  "documentation": {
+    "content": "An execution of the bazaar-silver job failed: an exception, an out-of-memory kill, or the 3600s timeout. The job runs with no retries, so that day stays unbuilt until it is rerun.\n\nNothing is lost. Bronze is intact and rebuilding the day reproduces it. Read the execution's logs, fix the cause, then rerun that one day with `--args=--lake=...,--date=YYYY-MM-DD`, never across 01:00 UTC. A scheduled run builds the day before its start date; a manual run names its day in `--date`.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "A bazaar-silver execution failed",
+      "conditionThreshold": {
+        "filter": "metric.type=\"run.googleapis.com/job/completed_execution_count\" AND resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"bazaar-silver\" AND metric.labels.result=\"failed\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.job_name"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "ERROR"
+}

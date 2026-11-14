@@ -1,0 +1,29 @@
+{
+  "displayName": "Bazaar silver build rejected bronze objects",
+  "documentation": {
+    "content": "A silver build finished and wrote rows to silver/rejects: bazaar objects it could not parse against the declared schema or whose lastUpdated was unusable, and, since 2026-09-29 (`bazaar-silver:9cdfe4a`), election objects it could not parse or that carried no mayor. On an ordinary day this count is zero, so a non-zero count is how a change to Hypixel's payload would first show.\n\nThe build itself succeeded and the other tables were written. The rows are in `silver/rejects/dt=<date>/` with each object's key and raw text: the key's path says whether it came from `bronze/bazaar/` or `bronze/election/`, and `raw` is null for an object that parsed but lacked a required field. Compare a bazaar object against `tests/test_contracts.py` and an election object against `silver/election.py` before changing any parser.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "silver build complete with rejects > 0",
+      "conditionMatchedLog": {
+        "filter": "resource.type=\"cloud_run_job\" AND resource.labels.job_name=\"bazaar-silver\" AND jsonPayload.message=\"silver build complete\" AND jsonPayload.rejects>0",
+        "labelExtractors": {
+          "date": "EXTRACT(jsonPayload.date)"
+        }
+      }
+    }
+  ],
+  "alertStrategy": {
+    "notificationRateLimit": {
+      "period": "3600s"
+    },
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

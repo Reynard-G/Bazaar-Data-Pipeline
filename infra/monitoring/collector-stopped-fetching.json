@@ -1,0 +1,35 @@
+{
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "conditionAbsent": {
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.service_name"
+            ],
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        ],
+        "duration": "600s",
+        "filter": "metric.type=\"logging.googleapis.com/user/collector_fetched\" AND resource.type=\"cloud_run_revision\""
+      },
+      "displayName": "No successful fetch for 10 minutes"
+    }
+  ],
+  "displayName": "Bazaar collector stopped fetching",
+  "documentation": {
+    "content": "No successful fetch for 10 minutes, across all revisions. At the 20s fan-out cadence that is about 30 lost opportunities.\n\nThis counts stored AND duplicate, matching the SLO definition of availability. A duplicate means Hypixel had not advanced lastUpdated, which is a source stall and not a collector failure, so it must not page.\n\nSeries are summed across revisions. Alerting per revision would fire on every deploy, because the retired revision's series goes silent permanently.\n\nMinute-level Bazaar history cannot be backfilled: Coflnet's free tier has no Bazaar export. Check Cloud Scheduler, the bazaar-fanout queue, then the Cloud Run logs.",
+    "mimeType": "text/markdown"
+  },
+  "enabled": true,
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "CRITICAL"
+}

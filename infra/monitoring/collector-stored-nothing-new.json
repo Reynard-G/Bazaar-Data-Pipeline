@@ -1,0 +1,34 @@
+{
+  "displayName": "Bazaar collector stored nothing new",
+  "documentation": {
+    "content": "No run has stored a new book for 30 minutes, about 90 books.\n\nIf 'Bazaar collector stopped fetching' fired too, start there: the collector is down. If it did not, fetches are succeeding but every one reports duplicate, so Hypixel is answering with a frozen lastUpdated. That source stall is not the collector's fault, which is why 'stopped fetching' deliberately counts duplicates and stays quiet, but the books it withholds count against coverage. During a stall source_lag_ms in the fetch log grows by 20 s per book.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "No stored outcome for 30 minutes",
+      "conditionAbsent": {
+        "filter": "metric.type=\"logging.googleapis.com/user/collector_stored\" AND resource.type=\"cloud_run_revision\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.service_name"
+            ]
+          }
+        ],
+        "duration": "1800s"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

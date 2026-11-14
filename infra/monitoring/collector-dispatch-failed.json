@@ -1,0 +1,34 @@
+{
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "conditionThreshold": {
+        "aggregations": [
+          {
+            "alignmentPeriod": "1800s",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "duration": "0s",
+        "filter": "metric.type=\"cloudtasks.googleapis.com/queue/task_attempt_count\" AND resource.type=\"cloud_tasks_queue\" AND resource.label.queue_id=\"bazaar-fanout\" AND metric.label.response_code!=\"ok\"",
+        "thresholdValue": 10.0
+      },
+      "displayName": "More than 10 failed dispatches in 30 minutes"
+    }
+  ],
+  "displayName": "Bazaar fetches not dispatched",
+  "documentation": {
+    "content": "Cloud Tasks could not deliver more than 10 collect tasks to the collector in 30 minutes. Normal days have 2 to 6 in total. On 2026-10-16 Google answered 149 dispatches UNAVAILABLE between 03:00 and 08:00 UTC, before Cloud Run, and with no retries then each was a lost book.\n\nSince 2026-10-19 the queue retries a failed dispatch at +1, +3 and +7 s, and /collect answers 500 only for our own failures, so this counts dispatches that never reached the collector, and our failed writes. Check `task_attempt_count` by `response_code`, the Cloud Run request log (a dispatch failure has no request there), and the next day's missed books on dashboard D.",
+    "mimeType": "text/markdown"
+  },
+  "enabled": true,
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

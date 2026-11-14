@@ -1,0 +1,37 @@
+{
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "conditionThreshold": {
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.service_name"
+            ],
+            "perSeriesAligner": "ALIGN_SUM"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "duration": "0s",
+        "filter": "metric.type=\"logging.googleapis.com/user/collector_failures\" AND resource.type=\"cloud_run_revision\"",
+        "thresholdValue": 2.0
+      },
+      "displayName": "More than 2 of our own failures in 5 minutes"
+    }
+  ],
+  "displayName": "Bazaar collector failing on its own side",
+  "documentation": {
+    "content": "More than 2 runs in a 5-minute window ended in sink_error or quarantined: failures on our side.\n\nSustained sink_error after the objectViewer removal would mean the write-only IAM assumption broke. Sustained quarantine means the Hypixel payload shape changed and the envelope contract no longer holds.\n\nSince 2026-10-19 Hypixel's own errors (http_error, network_error) are not counted here: they emailed daily and nothing could be done about them. An outage of 10 minutes still pages through *stopped fetching*, and every failure shows on dashboard D (bazaar-health).",
+    "mimeType": "text/markdown"
+  },
+  "enabled": true,
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}

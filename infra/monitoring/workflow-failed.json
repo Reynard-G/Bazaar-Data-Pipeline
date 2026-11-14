@@ -1,0 +1,36 @@
+{
+  "displayName": "Bazaar workflow failed",
+  "documentation": {
+    "content": "An execution of gold-nightly or gold-backfill failed. Its error names the step and day (\"gold 2026-10-13 failed: ...\", \"phase B 2026-10-05 failed: ...\"), or a refused input (\"Refused: ...\"). It also fires when a workflow fails before any job starts, for example on a missing permission.\n\nRead the execution: `gcloud workflows executions list <workflow> --location us-central1`, then `describe`. Fix the cause, then rerun the nightly for its day, or the backfill from the failed day through its end.",
+    "mimeType": "text/markdown"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "displayName": "A gold workflow execution failed",
+      "conditionThreshold": {
+        "filter": "metric.type=\"workflows.googleapis.com/finished_execution_count\" AND resource.type=\"workflows.googleapis.com/Workflow\" AND metric.labels.status=\"FAILED\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "300s",
+            "perSeriesAligner": "ALIGN_SUM",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "resource.label.workflow_id"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s"
+      }
+    }
+  ],
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "ERROR"
+}
