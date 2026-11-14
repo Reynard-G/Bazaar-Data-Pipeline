@@ -19,7 +19,7 @@ act on.
 | Bronze to silver batch (DuckDB; PySpark until 2026-10-08) | Nightly since 2026-09-20 |
 | Gold marts (dbt on BigQuery) | Built nightly since 2026-10-14: candles, hourly product and market tables, margin episodes, the flip mart and the pipeline SLO |
 | Orchestration | Cloud Workflows runs silver then dbt each night at 01:00 UTC, and backfills as parallel job executions |
-| Dashboards (Grafana Cloud) | Flip Finder, Product and Pipeline Health, and a public [Market page](https://calmcookie2755.grafana.net/public-dashboards/0ead57d66927403686a43a456a791b5b) |
+| Dashboards (Grafana Cloud) | Flip Finder, NPC Flips, Product and Pipeline Health, and a public [Market page](https://calmcookie2755.grafana.net/public-dashboards/0ead57d66927403686a43a456a791b5b) |
 | Outage drill | Done 2026-11-11: a 20-minute stop alerted 15.6 minutes after the last fetch |
 | Reconciliation | Set aside: the independent Bazaar history's API needs a paid subscription |
 

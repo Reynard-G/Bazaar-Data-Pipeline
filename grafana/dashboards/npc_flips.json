@@ -198,16 +198,6 @@
               "selector": "best_buy_amount",
               "text": "best_buy_amount",
               "type": "number"
-            },
-            {
-              "selector": "best_sell_price",
-              "text": "best_sell_price",
-              "type": "number"
-            },
-            {
-              "selector": "best_sell_amount",
-              "text": "best_sell_amount",
-              "type": "number"
             }
           ]
         },
