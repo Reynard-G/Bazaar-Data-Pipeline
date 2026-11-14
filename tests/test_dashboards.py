@@ -56,6 +56,7 @@ def test_live_flips_copies_match_gold(name, copy_pattern):
         ("npc_sell_cap", r"([\d.]+) / B\.npc_sell_price"),
         ("instant_sell_confirm_below_average", r"A\.best_buy_price / B\.avg_price_7d < ([\d.]+)"),
         ("thin_demand_per_week", r"B\.instant_sells_7d < ([\d.]+)"),
+        ("max_units_per_order", r"AS DECIMAL\(20, 6\)\) \* ([\d.]+)"),
     ],
 )
 def test_live_npc_flips_copies_match_gold(name, copy_pattern):
