@@ -67,6 +67,16 @@
             "selected": false
           }
         ]
+      },
+      {
+        "name": "max_outbids_per_hour",
+        "label": "Max outbids / hour",
+        "type": "textbox",
+        "query": "12",
+        "current": {
+          "text": "12",
+          "value": "12"
+        }
       }
     ]
   },
@@ -159,7 +169,7 @@
         "type": "datasource",
         "uid": "-- Mixed --"
       },
-      "description": "Products whose top buy order in Hypixel's current book is below the NPC sell price: fill a buy order, sell to an NPC. No Bazaar tax applies, since nothing is sold on the Bazaar. Ranked by profit per UTC day: the margin times the smallest of a day of fills, the units that fit under the 500M daily NPC sell cap, and the units in Max orders per day full orders of 71,680, since every order is placed and sold by hand. fills_per_hour is the 7-day instant-sell rate from the newest gold day, an upper bound that assumes the order stays on top of the book and takes every instant sell. The cap is shared across all products, so the rows do not add up. Not moved by the time picker.",
+      "description": "Products whose top buy order in Hypixel's current book is below the NPC sell price: fill a buy order, sell to an NPC. No Bazaar tax applies, since nothing is sold on the Bazaar. Ranked by profit per UTC day: the margin times the smallest of a day of fills, the units that fit under the 500M daily NPC sell cap, and the units in Max orders per day full orders of 71,680, since every order is placed and sold by hand. fills_per_hour is the 7-day instant-sell rate from the newest gold day, an upper bound that assumes the order stays on top of the book and takes every instant sell. A row is guarded when it is thin (few instant sells in 7 days) or contested: buy_outbids_per_hour, the newest gold day's average of how often the top buy order was outbid, is above Max outbids / hour. buy_orders is the live count of open buy orders. A buy price under half the 7-day average is flagged, not guarded: instant sellers must confirm there, so fills may run slower. The cap is shared across all products, so the rows do not add up. Not moved by the time picker.",
       "targets": [
         {
           "refId": "A",
@@ -182,7 +192,7 @@
               }
             ]
           },
-          "root_selector": "$each(products, function($p) {{\"product_id\": $p.product_id, \"best_buy_price\": $p.sell_summary[0].pricePerUnit, \"best_buy_amount\": $p.sell_summary[0].amount}})",
+          "root_selector": "$each(products, function($p) {{\"product_id\": $p.product_id, \"best_buy_price\": $p.sell_summary[0].pricePerUnit, \"best_buy_amount\": $p.sell_summary[0].amount, \"buy_orders\": $p.quick_status.sellOrders}})",
           "columns": [
             {
               "selector": "product_id",
@@ -198,6 +208,11 @@
               "selector": "best_buy_amount",
               "text": "best_buy_amount",
               "type": "number"
+            },
+            {
+              "selector": "buy_orders",
+              "text": "buy_orders",
+              "type": "number"
             }
           ]
         },
@@ -211,7 +226,7 @@
           "editorMode": "code",
           "format": 1,
           "rawQuery": true,
-          "rawSql": "SELECT\n  hourly.product_id,\n  products.display_name,\n  products.npc_sell_price,\n  hourly.avg_price_7d,\n  hourly.instant_sells_7d\nFROM `gold.fct_product_hourly` AS hourly\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = (SELECT MAX(dt) FROM `gold.fct_product_hourly`)\n  AND products.npc_sell_price > 0\nQUALIFY ROW_NUMBER() OVER (PARTITION BY hourly.product_id ORDER BY hourly.hour_start DESC) = 1"
+          "rawSql": "SELECT\n  hourly.product_id,\n  products.display_name,\n  products.npc_sell_price,\n  hourly.avg_price_7d,\n  hourly.instant_sells_7d,\n  AVG(hourly.buy_outbids_per_hour) OVER (PARTITION BY hourly.product_id) AS buy_outbids_per_hour\nFROM `gold.fct_product_hourly` AS hourly\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = (SELECT MAX(dt) FROM `gold.fct_product_hourly`)\n  AND products.npc_sell_price > 0\nQUALIFY ROW_NUMBER() OVER (PARTITION BY hourly.product_id ORDER BY hourly.hour_start DESC) = 1"
         },
         {
           "refId": "C",
@@ -220,7 +235,7 @@
             "uid": "__expr__"
           },
           "type": "sql",
-          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_buy_amount,\n    B.npc_sell_price,\n    B.npc_sell_price - A.best_buy_price AS margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(B.instant_sells_7d AS DOUBLE) / 168 AS fills_per_hour,\n    -- shortcut: npc_sell_cap, max_units_per_order, the dump band and thin_demand_per_week are copies, since bazaar-grafana cannot read staging; tests/test_dashboards.py fails when they drift from gold.\n    500000000 / B.npc_sell_price AS cap_units_per_day,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    -- Only instant sells fill a buy order, so thinness looks at that side alone.\n    B.instant_sells_7d < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    margin_coins / npc_sell_price AS margin_pct,\n    LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) AS units_per_day,\n    margin_coins * LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) AS profit_per_day,\n    LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) / 71680 AS orders_per_day,\n    COALESCE(is_below_dump_band, FALSE) OR COALESCE(is_thin, TRUE) AS is_guarded\n  FROM books\n  WHERE margin_coins > 0\n),\n\n-- Ranked before the filters below, as Live flips is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND profit_per_day > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND profit_per_day > 0 ORDER BY profit_per_day DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  npc_sell_price,\n  margin_coins,\n  margin_pct,\n  profit_per_day,\n  units_per_day,\n  fills_per_hour,\n  orders_per_day,\n  best_buy_amount,\n  is_guarded,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(fills_per_hour, 0) >= CAST(${min_fills_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY profit_per_day DESC, product_id"
+          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_buy_amount,\n    A.buy_orders,\n    B.buy_outbids_per_hour,\n    B.npc_sell_price,\n    B.npc_sell_price - A.best_buy_price AS margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(B.instant_sells_7d AS DOUBLE) / 168 AS fills_per_hour,\n    -- shortcut: npc_sell_cap, max_units_per_order, the dump band and thin_demand_per_week are copies, since bazaar-grafana cannot read staging; tests/test_dashboards.py fails when they drift from gold.\n    500000000 / B.npc_sell_price AS cap_units_per_day,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    -- Only instant sells fill a buy order, so thinness looks at that side alone.\n    B.instant_sells_7d < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    margin_coins / npc_sell_price AS margin_pct,\n    LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) AS units_per_day,\n    margin_coins * LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) AS profit_per_day,\n    LEAST(fills_per_hour * 24, cap_units_per_day, CAST(${max_orders_per_day:sqlstring} AS DECIMAL(20, 6)) * 71680) / 71680 AS orders_per_day,\n    -- A collapsed buy price is the opportunity here, so the dump band is shown but does not guard.\n    COALESCE(is_thin, TRUE) OR COALESCE(buy_outbids_per_hour, 0) > CAST(${max_outbids_per_hour:sqlstring} AS DECIMAL(20, 6)) AS is_guarded\n  FROM books\n  WHERE margin_coins > 0\n),\n\n-- Ranked before the filters below, as Live flips is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND profit_per_day > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND profit_per_day > 0 ORDER BY profit_per_day DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  npc_sell_price,\n  margin_coins,\n  margin_pct,\n  profit_per_day,\n  units_per_day,\n  fills_per_hour,\n  orders_per_day,\n  buy_outbids_per_hour,\n  buy_orders,\n  best_buy_amount,\n  is_guarded,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(fills_per_hour, 0) >= CAST(${min_fills_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY profit_per_day DESC, product_id"
         }
       ],
       "fieldConfig": {
@@ -232,7 +247,7 @@
           {
             "matcher": {
               "id": "byRegexp",
-              "options": "^(rank|profit_per_day|units_per_day|best_buy_amount)$"
+              "options": "^(rank|profit_per_day|units_per_day|best_buy_amount|buy_orders)$"
             },
             "properties": [
               {
