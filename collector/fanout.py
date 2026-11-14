@@ -33,6 +33,12 @@ STALLED_AFTER_MS = 60_000
 RETRY_DELAY_SECONDS = 4
 MAX_RETRIES = 2
 
+# Hypixel publishes a book late now and then, never early: 21 to 64 a day were about a second
+# late from 2026-11-07. A newer book less than this far behind the remembered grid is one of
+# those, not a moved grid. A restart that moves the grid by less is not followed either, so
+# the fetch then lands at least 7 s after publication instead of 10.
+LATE_PUBLICATION_MS = 3_000
+
 
 def needs_retry(record: FetchRecord, source: Source, attempt: int) -> bool:
     return (
@@ -42,6 +48,20 @@ def needs_retry(record: FetchRecord, source: Source, attempt: int) -> bool:
         and source.publication_period_ms <= record.source_lag_ms < STALLED_AFTER_MS
         and attempt < MAX_RETRIES
     )
+
+
+def grid_publication(known_ms: int | None, last_updated_ms: int, period_ms: int | None) -> int:
+    """The lastUpdated that places the source's publication grid, after fetching one more book.
+
+    Following every newest book lets a late one move the fetch phase, and when the phase sits
+    near the end of the period it wraps: one minute's tasks then fire a period apart from the
+    next minute's, a duplicate, then a gap that loses a book.
+    """
+    if known_ms is None or period_ms is None:
+        return last_updated_ms
+    if last_updated_ms <= known_ms or (last_updated_ms - known_ms) % period_ms < LATE_PUBLICATION_MS:
+        return known_ms
+    return last_updated_ms
 
 
 class TaskFanout:
@@ -71,7 +91,7 @@ class TaskFanout:
         """Enqueue collect tasks for the current tick and lookahead ticks.
 
         Lookahead tasks fire PUBLICATION_MARGIN_MS after the source's publication grid, read
-        from last_published_ms, the newest lastUpdated seen. Without one, for a source with no
+        from last_published_ms, a lastUpdated on that grid (grid_publication). Without one, for a source with no
         fixed grid, or with offsets that are not whole publication periods, they fire
         phase_seconds past each offset.
 

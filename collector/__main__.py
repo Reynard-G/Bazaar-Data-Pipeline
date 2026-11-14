@@ -18,6 +18,7 @@ from collector.fanout import (
     DEFAULT_OFFSETS,
     DEFAULT_PHASE_SECONDS,
     TaskFanout,
+    grid_publication,
     needs_retry,
     parse_offsets,
 )
@@ -43,9 +44,9 @@ class CollectorHTTPServer(ThreadingHTTPServer):
         self.default_source = default_source
         self.fanout = fanout
         self.log_sink = log_sink
-        # The newest lastUpdated this instance has fetched, per source, which places
-        # Hypixel's publication grid for the fan-out. An instance that has fetched nothing
-        # yet leaves the fan-out on its fixed phase.
+        # A lastUpdated this instance has fetched, per source, which places Hypixel's
+        # publication grid for the fan-out (grid_publication). An instance that has fetched
+        # nothing yet leaves the fan-out on its fixed phase.
         self.last_published_ms: dict[str, int] = {}
 
 
@@ -99,8 +100,11 @@ class CollectorHandler(BaseHTTPRequestHandler):
             return
 
         if record.last_updated_ms is not None:
-            known = self.server.last_published_ms.get(source_name, 0)
-            self.server.last_published_ms[source_name] = max(known, record.last_updated_ms)
+            self.server.last_published_ms[source_name] = grid_publication(
+                self.server.last_published_ms.get(source_name),
+                record.last_updated_ms,
+                SOURCES[source_name].publication_period_ms,
+            )
 
         response = {
             "source": record.source,

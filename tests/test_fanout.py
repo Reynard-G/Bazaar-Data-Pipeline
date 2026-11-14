@@ -337,6 +337,44 @@ def test_enqueue_follows_the_latest_publication_this_instance_fetched(tmp_path):
     assert [call[2] for call in fanout.calls] == [None, published]
 
 
+def grid_after_fetching(tmp_path, *published: datetime) -> int:
+    """The publication the fan-out is handed after this instance fetched each book in turn."""
+    fanout = StubFanout()
+    server = serve(tmp_path, fanout, b"")
+    with running(server) as port:
+        for moment in published:
+            server.fetcher = FakeFetcher(response(bazaar_body(lastUpdated=epoch_ms(moment))))
+            request(port, "POST", "/collect?source=bazaar")
+        request(port, "POST", "/enqueue?source=bazaar")
+    return fanout.calls[-1][2]
+
+
+def test_a_late_publication_does_not_move_the_grid(tmp_path):
+    # Found 2026-11-14: with the grid at :08.96 the fetch phase sat 1 s from its wrap, and one
+    # book published 1.2 s late moved a minute's tasks from :19/:39/:59 to :01/:21/:41, a
+    # duplicate, then a 38 s gap and a lost book.
+    on_grid = datetime(2026, 11, 7, 0, 16, 8, 960000, tzinfo=timezone.utc)
+    late = datetime(2026, 11, 7, 0, 16, 30, 160000, tzinfo=timezone.utc)
+
+    assert grid_after_fetching(tmp_path, on_grid, late) == epoch_ms(on_grid)
+
+
+def test_a_restart_that_moves_the_grid_is_followed(tmp_path):
+    before = datetime(2026, 11, 4, 3, 0, 2, 750000, tzinfo=timezone.utc)
+    after = datetime(2026, 11, 4, 3, 5, 6, 0, tzinfo=timezone.utc)
+
+    assert grid_after_fetching(tmp_path, before, after) == epoch_ms(after)
+
+
+def test_an_on_time_book_corrects_a_grid_first_read_from_a_late_one(tmp_path):
+    # Hypixel publishes late, never early, so a book ahead of the remembered grid shows the
+    # remembered one was late.
+    late = datetime(2026, 11, 7, 0, 16, 10, 160000, tzinfo=timezone.utc)
+    on_grid = datetime(2026, 11, 7, 0, 16, 28, 960000, tzinfo=timezone.utc)
+
+    assert grid_after_fetching(tmp_path, late, on_grid) == epoch_ms(on_grid)
+
+
 def test_a_stale_duplicate_schedules_a_retry(tmp_path):
     fanout = StubFanout()
     stale = int(time.time() * 1000) - 24_000
