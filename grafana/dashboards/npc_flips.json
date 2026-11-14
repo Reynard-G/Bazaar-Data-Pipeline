@@ -1,0 +1,277 @@
+{
+  "uid": "bazaar-npc-flips",
+  "title": "Bazaar: NPC Flips",
+  "description": "Buy-order-to-NPC flips scored from Hypixel's current book against the NPC sell prices in dim_products, capped by the daily NPC sell limit.",
+  "tags": [
+    "bazaar",
+    "gold"
+  ],
+  "timezone": "utc",
+  "editable": true,
+  "graphTooltip": 0,
+  "schemaVersion": 39,
+  "time": {
+    "from": "now-1d/d",
+    "to": "now-1d/d"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "min_margin_pct",
+        "label": "Min margin % of NPC price",
+        "type": "textbox",
+        "query": "0",
+        "current": {
+          "text": "0",
+          "value": "0"
+        }
+      },
+      {
+        "name": "min_fills_per_hour",
+        "label": "Min fills / hour",
+        "type": "textbox",
+        "query": "0",
+        "current": {
+          "text": "0",
+          "value": "0"
+        }
+      },
+      {
+        "name": "show_guarded",
+        "label": "Show guarded",
+        "type": "custom",
+        "query": "false,true",
+        "current": {
+          "text": "false",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "false",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "true",
+            "value": "true",
+            "selected": false
+          }
+        ]
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Bazaar prices updated (UTC)",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "description": "When Hypixel published the book that Live NPC flips scores. Hypixel publishes every 20 s and Grafana caches its fetches, so this runs up to a cache lifetime behind. Not moved by the time picker.",
+      "targets": [
+        {
+          "refId": "A",
+          "hide": true,
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "bazaar-hypixel"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "https://api.hypixel.net/v2/skyblock/bazaar",
+          "url_options": {
+            "method": "GET",
+            "headers": [
+              {
+                "key": "User-Agent",
+                "value": "bazaar-pipeline-grafana/0.1 (+https://github.com/Reynard-G/bazaar-data-pipeline)"
+              }
+            ]
+          },
+          "root_selector": "",
+          "columns": [
+            {
+              "selector": "lastUpdated",
+              "text": "last_updated",
+              "type": "number"
+            }
+          ]
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "SELECT last_updated FROM A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "/.*/",
+          "values": false
+        },
+        "colorMode": "none",
+        "textMode": "value"
+      }
+    },
+    {
+      "id": 2,
+      "type": "table",
+      "title": "Live NPC flips",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 16
+      },
+      "datasource": {
+        "type": "datasource",
+        "uid": "-- Mixed --"
+      },
+      "description": "Products whose top buy order in Hypixel's current book is below the NPC sell price: fill a buy order, sell to an NPC. No Bazaar tax applies, since nothing is sold on the Bazaar. Ranked by profit per UTC day: the margin times the smaller of a day of fills and the units that fit under the 500M daily NPC sell cap. fills_per_hour is the 7-day instant-sell rate from the newest gold day, an upper bound that assumes the order stays on top of the book and takes every instant sell. The cap is shared across all products, so the rows do not add up. Not moved by the time picker.",
+      "targets": [
+        {
+          "refId": "A",
+          "hide": true,
+          "datasource": {
+            "type": "yesoreyeram-infinity-datasource",
+            "uid": "bazaar-hypixel"
+          },
+          "type": "json",
+          "source": "url",
+          "format": "table",
+          "parser": "backend",
+          "url": "https://api.hypixel.net/v2/skyblock/bazaar",
+          "url_options": {
+            "method": "GET",
+            "headers": [
+              {
+                "key": "User-Agent",
+                "value": "bazaar-pipeline-grafana/0.1 (+https://github.com/Reynard-G/bazaar-data-pipeline)"
+              }
+            ]
+          },
+          "root_selector": "$each(products, function($p) {{\"product_id\": $p.product_id, \"best_buy_price\": $p.sell_summary[0].pricePerUnit, \"best_buy_amount\": $p.sell_summary[0].amount}})",
+          "columns": [
+            {
+              "selector": "product_id",
+              "text": "product_id",
+              "type": "string"
+            },
+            {
+              "selector": "best_buy_price",
+              "text": "best_buy_price",
+              "type": "number"
+            },
+            {
+              "selector": "best_buy_amount",
+              "text": "best_buy_amount",
+              "type": "number"
+            },
+            {
+              "selector": "best_sell_price",
+              "text": "best_sell_price",
+              "type": "number"
+            },
+            {
+              "selector": "best_sell_amount",
+              "text": "best_sell_amount",
+              "type": "number"
+            }
+          ]
+        },
+        {
+          "refId": "B",
+          "hide": true,
+          "datasource": {
+            "type": "grafana-bigquery-datasource",
+            "uid": "bazaar-bigquery"
+          },
+          "editorMode": "code",
+          "format": 1,
+          "rawQuery": true,
+          "rawSql": "SELECT\n  hourly.product_id,\n  products.display_name,\n  products.npc_sell_price,\n  hourly.avg_price_7d,\n  hourly.instant_sells_7d\nFROM `gold.fct_product_hourly` AS hourly\nLEFT JOIN `gold.dim_products` AS products USING (product_id)\nWHERE hourly.dt = (SELECT MAX(dt) FROM `gold.fct_product_hourly`)\n  AND products.npc_sell_price > 0\nQUALIFY ROW_NUMBER() OVER (PARTITION BY hourly.product_id ORDER BY hourly.hour_start DESC) = 1"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "__expr__",
+            "uid": "__expr__"
+          },
+          "type": "sql",
+          "expression": "WITH books AS (\n  SELECT\n    A.product_id,\n    B.display_name,\n    A.best_buy_price,\n    A.best_buy_amount,\n    B.npc_sell_price,\n    B.npc_sell_price - A.best_buy_price AS margin_coins,\n    -- MySQL divides integers to 4 decimal places; a DOUBLE keeps gold's precision.\n    CAST(B.instant_sells_7d AS DOUBLE) / 168 AS fills_per_hour,\n    -- shortcut: npc_sell_cap, the dump band and thin_demand_per_week are copies, since bazaar-grafana cannot read staging; tests/test_dashboards.py fails when they drift from gold.\n    500000000 / B.npc_sell_price AS cap_units_per_day,\n    A.best_buy_price / B.avg_price_7d < 0.5 AS is_below_dump_band,\n    -- Only instant sells fill a buy order, so thinness looks at that side alone.\n    B.instant_sells_7d < 1680 AS is_thin\n  FROM A\n  JOIN B ON B.product_id = A.product_id\n),\n\nflips AS (\n  SELECT\n    *,\n    margin_coins / npc_sell_price AS margin_pct,\n    LEAST(fills_per_hour * 24, cap_units_per_day) AS units_per_day,\n    margin_coins * LEAST(fills_per_hour * 24, cap_units_per_day) AS profit_per_day,\n    cap_units_per_day / fills_per_hour AS hours_to_cap,\n    COALESCE(is_below_dump_band, FALSE) OR COALESCE(is_thin, TRUE) AS is_guarded\n  FROM books\n  WHERE margin_coins > 0\n),\n\n-- Ranked before the filters below, as Live flips is, so a filter hides rows without renumbering them.\nranked AS (\n  SELECT\n    IF(\n      NOT is_guarded AND profit_per_day > 0,\n      ROW_NUMBER() OVER (PARTITION BY NOT is_guarded AND profit_per_day > 0 ORDER BY profit_per_day DESC, product_id),\n      NULL\n    ) AS `rank`,\n    flips.*\n  FROM flips\n)\n\nSELECT\n  `rank`,\n  display_name,\n  product_id,\n  best_buy_price,\n  npc_sell_price,\n  margin_coins,\n  margin_pct,\n  profit_per_day,\n  units_per_day,\n  fills_per_hour,\n  hours_to_cap,\n  best_buy_amount,\n  is_guarded,\n  is_below_dump_band,\n  is_thin\nFROM ranked\nWHERE (${show_guarded:sqlstring} = 'true' OR NOT is_guarded)\n  AND margin_pct >= CAST(${min_margin_pct:sqlstring} AS DECIMAL(20, 6)) / 100\n  AND COALESCE(fills_per_hour, 0) >= CAST(${min_fills_per_hour:sqlstring} AS DECIMAL(20, 6))\nORDER BY profit_per_day DESC, product_id"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "decimals": 1
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^(rank|profit_per_day|units_per_day|best_buy_amount)$"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "^margin_pct$"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percentunit"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "display_name"
+            },
+            "properties": [
+              {
+                "id": "links",
+                "value": [
+                  {
+                    "title": "Product page",
+                    "url": "/d/bazaar-product/bazaar3a-product?var-product=${__data.fields.product_id}"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

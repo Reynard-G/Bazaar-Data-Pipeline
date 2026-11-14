@@ -17,9 +17,9 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def live_flips_expression():
-    dashboard = json.loads((ROOT / "grafana/dashboards/flips.json").read_text())
-    panel = next(panel for panel in dashboard["panels"] if panel["title"] == "Live flips")
+def live_expression(name="flips", title="Live flips"):
+    dashboard = json.loads((ROOT / f"grafana/dashboards/{name}.json").read_text())
+    panel = next(panel for panel in dashboard["panels"] if panel["title"] == title)
     return next(target["expression"] for target in panel["targets"] if target.get("type") == "sql")
 
 
@@ -44,9 +44,24 @@ def gold_value(name):
     ],
 )
 def test_live_flips_copies_match_gold(name, copy_pattern):
-    copy = re.search(copy_pattern, live_flips_expression())
+    copy = re.search(copy_pattern, live_expression())
 
     assert copy, f"the Live flips expression no longer holds its copy of {name}"
+    assert float(copy.group(1)) == gold_value(name)
+
+
+@pytest.mark.parametrize(
+    ("name", "copy_pattern"),
+    [
+        ("npc_sell_cap", r"([\d.]+) / B\.npc_sell_price"),
+        ("instant_sell_confirm_below_average", r"A\.best_buy_price / B\.avg_price_7d < ([\d.]+)"),
+        ("thin_demand_per_week", r"B\.instant_sells_7d < ([\d.]+)"),
+    ],
+)
+def test_live_npc_flips_copies_match_gold(name, copy_pattern):
+    copy = re.search(copy_pattern, live_expression("npc_flips", "Live NPC flips"))
+
+    assert copy, f"the Live NPC flips expression no longer holds its copy of {name}"
     assert float(copy.group(1)) == gold_value(name)
 
 
