@@ -5,8 +5,9 @@
 
     Ranked by coins per hour (Reynard, 2026-10-12): the margin in coins at the
     book times the slower side's hourly demand, capped at one order, guarded and thin
-    products left out. The chance of reaching 180 s is S(180) / S(elapsed) from the priors,
-    elapsed rounded down to the 20 s step they keep, so it can only understate.
+    products left out. The chance of reaching 180 s is S(160), the share of margins lasting
+    longer than 160 s, over the survival one publication before the time the latest book
+    shows the margin open (flips_at_instants).
 #}
 {{ config(materialized='table_function') }}
 

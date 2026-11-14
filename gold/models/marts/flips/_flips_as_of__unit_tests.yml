@@ -4,9 +4,10 @@ unit_tests:
       At 12:00:30, A's latest book is 12:00:20; the 12:00:40 book is after t. Under 5% tax the
       margin is 200 x 0.95 - 100 = 90 coins, 90%. The 11:00 hour is the last complete one, so
       its weekly totals give 100 an hour on the slower side, 9,000 coins an hour; the 12:00
-      hour, guarded, has not closed and is not read. A has been open 50 s, so its chance of
-      reaching 180 s is S(180) / S(40) = 0.4 / 0.8. H opened 10 s ago and has no prior for
-      its band: it is still returned, its chance NULL.
+      hour, guarded, has not closed and is not read. A's book shows it open 40 s, which says
+      only that it lasted past 20 s, and reaching 180 s is lasting past 160 s, so its chance is
+      S(160) / S(20) = 0.4 / 0.8, not S(180) / S(40). H opened 10 s ago and has no prior for its band: it is still
+      returned, its chance NULL.
     model: flips_as_of
     overrides:
       macros:
@@ -32,7 +33,7 @@ unit_tests:
           - {product_id: H, hour_start: "2026-09-21 11:00:00", is_guarded: false, instant_buys_7d: 1680, instant_sells_7d: 3360, dt: "2026-09-21"}
       - input: ref('product_priors')
         rows:
-          - {product_id: A, margin_band: "10%+", survival_40s: 0.8, survival_180s: 0.4, instant_buys_per_hour: 60, instant_sells_per_hour: 30, dt: "2026-09-21"}
+          - {product_id: A, margin_band: "10%+", survival_20s: 0.8, survival_40s: 0.6, survival_160s: 0.4, survival_180s: 0.3, instant_buys_per_hour: 60, instant_sells_per_hour: 30, dt: "2026-09-21"}
       - input: ref('dim_products')
         rows:
           - {product_id: A, display_name: Alpha}
@@ -44,6 +45,57 @@ unit_tests:
       rows:
         - {rank: 1, product_id: A, display_name: Alpha, quoted_at: "2026-09-21 12:00:20", best_buy_price: 100, best_sell_price: 200, best_buy_amount: 6, best_sell_amount: 8, bazaar_tax_rate: 0.05, tax_basis: reviewed, net_margin_coins: 90, net_margin_pct: 0.9, margin_coins_per_hour: 9000, started_at: "2026-09-21 11:59:40", elapsed_seconds: 50, elapsed_is_minimum: false, margin_band: "10%+", chance_to_reach_180s: 0.5, instant_buys_per_hour: 60, instant_sells_per_hour: 30}
         - {rank: 2, product_id: H, display_name: Hotel, quoted_at: "2026-09-21 12:00:20", best_buy_price: 100, best_sell_price: 150, best_buy_amount: 1, best_sell_amount: 1, bazaar_tax_rate: 0.05, tax_basis: reviewed, net_margin_coins: 42.5, net_margin_pct: 0.425, margin_coins_per_hour: 425, started_at: "2026-09-21 12:00:20", elapsed_seconds: 10, elapsed_is_minimum: false, margin_band: "10%+", chance_to_reach_180s: null, instant_buys_per_hour: null, instant_sells_per_hour: null}
+
+  - name: flip_mart_chance_conditions_on_what_the_book_showed
+    description: >
+      At 12:00:45 every latest book is 12:00:20. survival_Ns is the share of margins lasting
+      longer than N s, and a book showing a margin open N s says only that it lasted at least
+      N s. Reaching 180 s is therefore S(160), and it divides by the survival one publication
+      before what the book shows. J's book is its episode's first: nothing is known yet, so
+      the chance is S(160) itself, 0.4. K's book shows 160 s, so 0.4 / S(140) = 0.8, though
+      185 s have passed by the instant: the 20 s since the book are not known to be open.
+      L's book came 19.85 s after its first, one publication with jitter, so 0.4 / S(0) = 0.5.
+    model: flips_as_of
+    overrides:
+      macros:
+        as_of_time: "TIMESTAMP '2026-09-21 12:00:45+00'"
+    given:
+      - input: ref('stg_quotes')
+        rows:
+          - {product_id: J, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 100, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: K, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 100, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+          - {product_id: L, source_timestamp: "2026-09-21 12:00:20", best_buy_price: 100, best_sell_price: 200, is_crossed: false, dt: "2026-09-21"}
+      - input: ref('dim_trading_regime')
+        rows:
+          - {valid_from: "2026-09-19 15:15:00", valid_to: null, bazaar_tax_rate: 0.05, tax_basis: reviewed}
+      - input: ref('fct_margin_episodes')
+        rows:
+          - {product_id: J, started_at: "2026-09-21 12:00:20", last_open_at: "2026-09-21 12:05:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+          - {product_id: K, started_at: "2026-09-21 11:57:40", last_open_at: "2026-09-21 12:05:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+          - {product_id: L, started_at: "2026-09-21 12:00:00.150", last_open_at: "2026-09-21 12:05:00", started_by: margin_opened, net_margin_pct_at_open: 0.9}
+      - input: ref('fct_product_hourly')
+        rows:
+          - {product_id: J, hour_start: "2026-09-21 11:00:00", is_guarded: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+          - {product_id: K, hour_start: "2026-09-21 11:00:00", is_guarded: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+          - {product_id: L, hour_start: "2026-09-21 11:00:00", is_guarded: false, instant_buys_7d: 16800, instant_sells_7d: 16800, dt: "2026-09-21"}
+      - input: ref('product_priors')
+        rows:
+          - {product_id: J, margin_band: "10%+", survival_0s: 0.5, survival_160s: 0.4, survival_180s: 0.3, dt: "2026-09-21"}
+          - {product_id: K, margin_band: "10%+", survival_140s: 0.5, survival_160s: 0.4, survival_180s: 0.3, dt: "2026-09-21"}
+          - {product_id: L, margin_band: "10%+", survival_0s: 0.8, survival_160s: 0.4, survival_180s: 0.3, dt: "2026-09-21"}
+      - input: ref('dim_products')
+        rows:
+          - {product_id: J, display_name: Juliett}
+          - {product_id: K, display_name: Kilo}
+          - {product_id: L, display_name: Lima}
+      - input: ref('trading_rules')
+        rows:
+          - {rule_name: max_units_per_order, value: 71680, valid_from: "2026-09-18", valid_to: null}
+    expect:
+      rows:
+        - {product_id: J, elapsed_seconds: 25, chance_to_reach_180s: 0.4}
+        - {product_id: K, elapsed_seconds: 185, chance_to_reach_180s: 0.8}
+        - {product_id: L, elapsed_seconds: 44.85, chance_to_reach_180s: 0.5}
 
   - name: flip_mart_leaves_out_unusable_books
     description: >

@@ -44,7 +44,10 @@ open_books AS (
     episodes.started_at,
     episodes.started_by,
     {{ margin_band('episodes.net_margin_pct_at_open') }} AS margin_band,
-    TIMESTAMP_DIFF(books.as_of, episodes.started_at, MILLISECOND) / 1000 AS elapsed_seconds
+    TIMESTAMP_DIFF(books.as_of, episodes.started_at, MILLISECOND) / 1000 AS elapsed_seconds,
+    -- How long the book itself shows the margin open. The time from the book to the instant
+    -- is not known to be open, so the chance below reads this, not elapsed_seconds.
+    TIMESTAMP_DIFF(books.source_timestamp, episodes.started_at, MILLISECOND) AS seen_open_ms
   FROM books
   -- The episode holding the book, which makes the book open. Only its start is read.
   JOIN {{ ref('fct_margin_episodes') }} AS episodes
@@ -85,14 +88,21 @@ flips AS (
       LEAST(last_hours.instant_buys_7d, last_hours.instant_sells_7d) / 168,
       {{ trading_rule('max_units_per_order', 'DATE(open_books.as_of)') }}
     ) AS margin_coins_per_hour,
+    -- survival_Ns is the share of margins lasting longer than N s, on a 20 s grid. Reaching
+    -- 180 s is lasting longer than 160 s. A book that shows a margin open for k publications
+    -- says only that it lasted at least that long, which is the survival one publication
+    -- earlier, and nothing at all for an episode's first book. Rounded, since publications
+    -- are not exactly 20 s apart. Dividing S(180) by S(elapsed) read 7.8 points high for
+    -- first books from 2026-10-20 to 11-12; this reads 5.4 high.
     IF(
-      open_books.elapsed_seconds >= 180,
+      open_books.seen_open_ms >= 180000,
       1.0,
       SAFE_DIVIDE(
-        priors.survival_180s,
-        CASE CAST(FLOOR(open_books.elapsed_seconds / 20) AS INT64)
+        priors.survival_160s,
+        CASE CAST(ROUND(open_books.seen_open_ms / 20000) AS INT64)
+          WHEN 0 THEN 1.0
           {%- for step in survival_steps() if step < 180 %}
-          WHEN {{ step // 20 }} THEN priors.survival_{{ step }}s
+          WHEN {{ step // 20 + 1 }} THEN priors.survival_{{ step }}s
           {%- endfor %}
         END
       )
