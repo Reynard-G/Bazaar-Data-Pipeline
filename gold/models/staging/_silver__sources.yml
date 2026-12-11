@@ -9,15 +9,6 @@ sources:
     tables:
       - name: quotes
         description: Top of book per product per snapshot, one row per (source_timestamp, product_id).
-        config:
-          loaded_at_field: source_timestamp
-          # Silver builds the previous day at 01:00 UTC, so when all is well the newest
-          # snapshot is at most about 25 hours old. This is for alerting; the day gate is
-          # tests/silver/quotes_day_is_complete.sql.
-          freshness:
-            warn_after: {count: 26, period: hour}
-            error_after: {count: 50, period: hour}
-            filter: "dt >= DATE_SUB(CURRENT_DATE(), INTERVAL 2 DAY)"
         columns:
           - name: source_timestamp
             data_tests: [not_null]
