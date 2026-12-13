@@ -1,11 +1,13 @@
--- Every book the fetch log counts as captured must be in silver. More captures than silver
--- snapshots means a logged write that never landed, a book the lake lacks.
-SELECT health.dt, health.captured_snapshots, silver.snapshots
-FROM {{ ref('fct_pipeline_health_daily') }} AS health
-CROSS JOIN (
-  SELECT COUNT(DISTINCT source_timestamp) AS snapshots
-  FROM {{ ref('stg_snapshots') }}
-  WHERE dt = {{ run_day() }}
-) AS silver
-WHERE health.dt = {{ run_day() }}
-  AND health.captured_snapshots > silver.snapshots
+-- A logged capture missing from Silver fails even if totals match.
+SELECT last_updated_at AS source_timestamp
+FROM {{ ref('stg_fetch_log') }}
+WHERE source = 'bazaar'
+  AND dt BETWEEN {{ run_day() }} AND {{ run_day() }} + 1
+  AND DATE(last_updated_at) = {{ run_day() }}
+  AND outcome IN ('stored', 'duplicate')
+  AND {{ run_day() }} >= DATE '{{ var("fetch_log_first_day") }}'
+EXCEPT DISTINCT
+SELECT source_timestamp
+FROM {{ ref('stg_snapshots') }}
+WHERE dt = {{ run_day() }}
+  AND {{ run_day() }} >= DATE '{{ var("fetch_log_first_day") }}'

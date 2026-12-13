@@ -6,7 +6,7 @@ from typing import NamedTuple
 
 from duckdb import DuckDBPyConnection, DuckDBPyRelation
 
-from silver.bronze import list_objects, read_json, rejects_table
+from silver.bronze import list_objects, rejects_table, stage_documents
 from silver.timestamps import from_epoch_ms
 
 # Declared, never inferred. The resource also lists the running election with every
@@ -47,11 +47,14 @@ def read_election(con: DuckDBPyConnection, path: str) -> ElectionRead:
     if not files:
         return ElectionRead(con.sql(NO_PERKS), rejects_table(con, "election_rejects", []))
 
-    payloads = read_json(con, files, ELECTION_COLUMNS).query("objects", f"""
-        SELECT object_key, {from_epoch_ms("lastUpdated")} AS source_timestamp, mayor
-        FROM objects
-        WHERE lastUpdated IS NOT NULL AND mayor IS NOT NULL
-    """)
+    def with_mayor(objects: DuckDBPyRelation) -> DuckDBPyRelation:
+        return objects.query("objects", f"""
+            SELECT object_key, {from_epoch_ms("lastUpdated")} AS source_timestamp, mayor
+            FROM objects
+            WHERE lastUpdated IS NOT NULL AND mayor IS NOT NULL
+        """)
+
+    payloads = stage_documents(con, "election_payloads", files, ELECTION_COLUMNS, with_mayor)
     perks = payloads.query("payloads", """
         SELECT
           source_timestamp,

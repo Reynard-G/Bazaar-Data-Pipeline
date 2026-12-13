@@ -1,5 +1,7 @@
+-- Every Silver view must depend on all parents of quotes_day_is_complete.
 -- depends_on: {{ source('silver', 'quotes') }}
--- Hangs this view below the day gate on silver.quotes, as stg_snapshots does.
+-- depends_on: {{ source('silver', 'snapshots') }}
+-- depends_on: {{ source('silver', 'publications') }}
 SELECT
   product_id,
   exception_type,

@@ -12,10 +12,14 @@ main:
     - given_day:
         switch:
           - condition: ${input == null}
-            next: silver
+            next: validate_day
           - condition: ${"day" in input}
             assign:
               - day: ${input.day}
+    - validate_day:
+        switch:
+          - condition: '${time.parse(day + "T00:00:00Z") >= time.parse(text.substring(time.format(sys.now()), 0, 10) + "T00:00:00Z")}'
+            raise: '${"Refused: only complete UTC days can be built, got " + day}'
     - silver:
         call: run_job
         args:
@@ -28,6 +32,17 @@ main:
           job: bazaar-dbt
           label: ${"gold " + day}
           job_args: '${["build", "--target", "prod", "--exclude", "test_type:unit", "--vars", "{day: \"" + day + "\"}"]}'
+    # 1970-01-01 was Thursday. Test after publishing Sunday's data.
+    - weekly_unit_tests:
+        switch:
+          - condition: '${int(time.parse(day + "T00:00:00Z") / 86400) % 7 == 3}'
+            steps:
+              - test_gold:
+                  call: run_job
+                  args:
+                    job: bazaar-dbt
+                    label: ${"unit tests " + day}
+                    job_args: '${["test", "--target", "prod", "--select", "test_type:unit", "--vars", "{day: \"" + day + "\"}"]}'
     - done:
         return: ${day}
 

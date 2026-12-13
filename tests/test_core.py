@@ -120,6 +120,9 @@ def test_compression_is_deterministic(tmp_path):
         (bazaar_body(success=False), "success"),
         (bazaar_body(lastUpdated=None), "lastUpdated"),
         (bazaar_body(lastUpdated=True), "lastUpdated"),
+        (bazaar_body(lastUpdated=LAST_UPDATED // 1000), "lastUpdated"),
+        (bazaar_body(lastUpdated=LAST_UPDATED * 1000), "lastUpdated"),
+        (bazaar_body(lastUpdated=10**100), "lastUpdated"),
         (bazaar_body(products={}), "products"),
     ],
 )

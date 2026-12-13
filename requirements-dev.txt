@@ -3,3 +3,6 @@
 pytest>=8.0.0
 # DuckDB needs it to hand timezone-aware timestamps to Python, which only the tests do.
 pytz
+# Render the dbt quality checks against local fixtures and inspect workflow definitions.
+Jinja2>=3.1,<4
+PyYAML>=6,<7

@@ -13,6 +13,8 @@ vars:
   day: null
   # A day counts as complete when its last snapshot falls this close to midnight.
   day_end_tolerance_seconds: 600
+  # Set to the first UTC partition requiring Silver publication records at rollout.
+  silver_publications_from: "2026-12-12"
   # How long after the calendar's predicted term start the election resource may still show
   # the outgoing mayor (design doc 3.3.4).
   calendar_tolerance_seconds: 3600

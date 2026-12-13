@@ -439,3 +439,36 @@ def test_collect_answers_500_when_our_write_fails():
     status, body = collect_once(FakeFetcher(response(bazaar_body())), BrokenSink())
 
     assert (status, body["outcome"]) == (500, "sink_error")
+
+
+def test_task_schedule_is_sent_on_initial_and_retry_requests():
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1)
+    fanout.schedule("bazaar", TICK)
+    fanout.schedule_retry("bazaar", epoch_ms(TICK), 1, TICK)
+    for task in client.created:
+        assert task.http_request.headers["X-Bazaar-Scheduled-Ms"] == str(epoch_ms(task.schedule_time))
+
+
+@pytest.mark.parametrize("header", [None, "invalid", str(epoch_ms(TICK))])
+@pytest.mark.parametrize("failed", [True, False])
+def test_schedule_lag_survives_upstream_failure_and_missing_headers(header, failed, tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from urllib.parse import urlparse
+
+    handler = object.__new__(CollectorHandler)
+    handler.headers = {} if header is None else {"X-Bazaar-Scheduled-Ms": header}
+    handler.server = SimpleNamespace(
+        default_source="bazaar", last_published_ms={}, fanout=None, log_sink=None,
+        fetcher=FakeFetcher(FetchError("timeout") if failed else response(bazaar_body())), sink=LocalSink(tmp_path),
+    )
+    statuses = []
+    handler._send_json = lambda status, body: statuses.append(status)
+    monkeypatch.setattr("collector.__main__.utc_now", lambda: TICK + timedelta(milliseconds=12500))
+    handler._handle_collect(urlparse("/collect"))
+    assert statuses == [200]
+    log = json.loads(capsys.readouterr().out)
+    assert log["outcome"] == ("network_error" if failed else "stored")
+    assert log["handler_started_ms"] == epoch_ms(TICK) + 12500
+    assert log["scheduled_at_ms"] == (epoch_ms(TICK) if header == str(epoch_ms(TICK)) else None)
+    assert log["schedule_lag_ms"] == (12500 if header == str(epoch_ms(TICK)) else None)

@@ -5,7 +5,7 @@
     it sit one hour off until they leave the window. A zone with a half-hour offset returns no
     rows rather than a cell an hour off.
 #}
-{{ config(materialized='table_function', arguments='time_zone STRING') }}
+{{ config(materialized='table_function', meta={'arguments': 'time_zone STRING'}) }}
 {%- set weekdays = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] %}
 
 WITH zone AS (

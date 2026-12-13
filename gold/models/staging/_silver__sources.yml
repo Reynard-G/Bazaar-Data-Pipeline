@@ -48,3 +48,5 @@ sources:
               - accepted_values:
                   arguments:
                     values: ['MAYOR', 'MINISTER']
+      - name: publications
+        description: One JSON record per build day. Silver sets complete after publishing and verifying every partition.

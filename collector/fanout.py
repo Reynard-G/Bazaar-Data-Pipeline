@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from collector.core import FetchRecord, Outcome
 from collector.sources import SOURCES, Source
 
+SCHEDULE_HEADER = "X-Bazaar-Scheduled-Ms"
 DEFAULT_OFFSETS = (0, 20, 40)
 DEFAULT_LOOKAHEAD_MINUTES = 1
 # Seconds past each offset that lookahead tasks fire when no publication has been seen yet.
@@ -150,6 +151,7 @@ class TaskFanout:
             http_request=tasks_v2.HttpRequest(
                 http_method=tasks_v2.HttpMethod.POST,
                 url=url,
+                headers={SCHEDULE_HEADER: str(round(schedule_time.timestamp() * 1000))},
                 oidc_token=tasks_v2.OidcToken(service_account_email=self._oidc_email),
             ),
         )

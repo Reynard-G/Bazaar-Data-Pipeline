@@ -17,6 +17,7 @@ from collector.fanout import (
     DEFAULT_LOOKAHEAD_MINUTES,
     DEFAULT_OFFSETS,
     DEFAULT_PHASE_SECONDS,
+    SCHEDULE_HEADER,
     TaskFanout,
     grid_publication,
     needs_retry,
@@ -82,6 +83,11 @@ class CollectorHandler(BaseHTTPRequestHandler):
         return source_name
 
     def _handle_collect(self, parsed) -> None:
+        started_ms = round(utc_now().timestamp() * 1000)
+        raw_schedule = self.headers.get(SCHEDULE_HEADER, "")
+        scheduled_ms = (
+            int(raw_schedule) if len(raw_schedule) == 13 and raw_schedule.isascii() and raw_schedule.isdigit() else None
+        )
         source_name = self._resolve_source(parsed)
         if source_name is None:
             return
@@ -93,7 +99,8 @@ class CollectorHandler(BaseHTTPRequestHandler):
 
         try:
             record = collect_once(
-                SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink, attempt=attempt
+                SOURCES[source_name], self.server.fetcher, self.server.sink, self.server.log_sink,
+                attempt=attempt, scheduled_at_ms=scheduled_ms, handler_started_ms=started_ms,
             )
         except Exception as exc:  # a defect, not a bad day: answer with it rather than dropping the socket
             self._send_json(500, {"source": source_name, "error": repr(exc)})

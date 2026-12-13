@@ -30,8 +30,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - run: pip install -r gold/requirements.txt
-      # Parsing compiles every model, macro and YAML without connecting. The unit and data
-      # tests need BigQuery, so they stay with the nightly build and local runs.
+      # Offline manifest validation. The nightly workflow runs data tests and the weekly unit suite.
       - run: dbt parse --profiles-dir .
         working-directory: gold
         env:

@@ -12,6 +12,8 @@ import os
 import sys
 import time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import NamedTuple
 
 import duckdb
@@ -24,7 +26,7 @@ from silver.memory import MemoryProbe
 from silver.products import build_product_dimension, read_items
 from silver.snapshots import encode_snapshots
 from silver.timestamps import date_literal, utc_day
-from silver.write import write_partitioned, write_quotes
+from silver.write import PARTITION_FILE, publish_file, write_partitioned, write_quotes
 
 TABLES = ("quotes", "snapshots", "dim_products", "exceptions", "rejects", "election")
 
@@ -44,6 +46,48 @@ def build_silver(
     output_root: str,
     day: date,
 ) -> dict[str, int]:
+    """Prepare the whole day privately. Only one writer may publish a given day."""
+    root = Path(output_root)
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root, prefix=f".build-{day}-") as staging:
+        counts = _prepare(con, bronze_path, items_path, election_path, staging, day)
+        if not counts["snapshots"]:
+            raise ValueError(f"No usable snapshots for {day}")
+
+        # BigLake reads six independent paths. Flag interrupted publication until a
+        # successful rerun, including on a day that already had a complete build.
+        marker = root / "publications" / f"{day}.json"
+        marker.parent.mkdir(exist_ok=True)
+
+        def mark(status: str) -> None:
+            incoming = Path(staging) / "publication.json"
+            incoming.write_text(json.dumps({"dt": day.isoformat(), "status": status, **counts}) + "\n")
+            incoming.replace(marker)
+
+        mark("publishing")
+        for table in TABLES:
+            partition = Path(table) / f"dt={day}"
+            publish_file(Path(staging) / partition / PARTITION_FILE, root / partition)
+        published = {table: _count_day(con, str(root / table), day) for table in TABLES}
+        if published != counts:
+            raise RuntimeError(f"Silver {day} readback mismatch: expected {counts}, found {published}")
+        mark("complete")
+        return published
+
+
+def _require_day(relation: DuckDBPyRelation, source: str, day: date) -> None:
+    if relation.filter(f"{utc_day('source_timestamp')} IS DISTINCT FROM '{day}'").limit(1).fetchone():
+        raise ValueError(f"{source} timestamp outside {day} UTC")
+
+
+def _prepare(
+    con: DuckDBPyConnection,
+    bronze_path: str,
+    items_path: str,
+    election_path: str,
+    output_root: str,
+    day: date,
+) -> dict[str, int]:
     """Build every silver table and return the row count written to each.
 
     Bronze is parsed once, into the quote grain, and the other bronze tables derive from
@@ -51,11 +95,13 @@ def build_silver(
     dimension and the counts, so everything downstream runs against the output itself.
     """
     bronze = stage_bronze(con, bronze_path)
+    _require_day(bronze.documents, "bazaar", day)
     write_quotes(bronze.quotes, f"{output_root}/quotes", day)
     write_partitioned(
         _by_utc_day(encode_snapshots(bronze.documents, day)), f"{output_root}/snapshots", "source_timestamp", day
     )
     election = read_election(con, election_path)
+    _require_day(election.perks, "election", day)
     write_partitioned(
         _by_utc_day(election.perks.project(f"*, {date_literal(day)} AS batch_date")),
         f"{output_root}/election",

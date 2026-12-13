@@ -1,8 +1,11 @@
 """The batch job: read a day of bronze, build every silver table, write them."""
 
 import gzip
+import json
 from datetime import date, datetime, timezone
 from pathlib import Path
+
+import pytest
 
 from tests.builders import (
     COLE,
@@ -189,7 +192,7 @@ def test_a_partition_is_read_back_with_its_own_columns_not_an_older_ones(con, tm
     assert [r.added for r in collect(partition)] == [2]
 
 
-def test_the_build_leaves_nothing_in_the_lake_but_the_silver_tables(con, tmp_path):
+def test_the_build_leaves_only_the_tables_and_publication_record(con, tmp_path):
     """Intermediate work stays in the engine, never in the lake.
 
     Spark staged a columnar copy of a whole day of bronze, on the order of a gigabyte, next
@@ -200,7 +203,7 @@ def test_the_build_leaves_nothing_in_the_lake_but_the_silver_tables(con, tmp_pat
 
     build_silver(con, bronze, items, election, str(output), day=DAY)
 
-    assert sorted(path.name for path in output.iterdir()) == sorted(TABLES)
+    assert sorted(path.name for path in output.iterdir()) == sorted((*TABLES, "publications"))
 
 
 def test_rejects_from_an_earlier_day_survive_a_later_build(con, tmp_path):
@@ -382,3 +385,96 @@ def test_a_malformed_election_object_is_recorded_with_the_bazaar_rejects(con, tm
 
     assert counts["rejects"] == 2
     assert counts["election"] == 3
+
+
+def publication(output):
+    return json.loads((output / "publications" / f"{DAY}.json").read_text())
+
+
+def test_complete_publication_matches_every_written_count(con, tmp_path):
+    output = tmp_path / "silver"
+    counts = build_silver(con, *a_day_of_bronze(tmp_path), str(output), DAY)
+    marker = publication(output)
+    assert marker["status"] == "complete"
+    assert marker["dt"] == DAY.isoformat()
+    assert {name: marker[name] for name in TABLES} == counts
+
+
+@pytest.mark.parametrize("source", ["bazaar", "election"])
+def test_misdated_input_cannot_publish_either_day(con, tmp_path, source):
+    output = tmp_path / "silver"
+    bronze, items, election = a_day_of_bronze(tmp_path)
+    tomorrow = BASE_MS + 86_400_000
+    if source == "bazaar":
+        write_bronze(Path(bronze), bazaar_payload(tomorrow, DIAMOND=([entry(123.)], [])))
+    else:
+        write_election(Path(election), election_payload(tomorrow, DIAZ, COLE))
+    with pytest.raises(ValueError, match="outside"):
+        build_silver(con, bronze, items, election, str(output), DAY)
+    assert not files(output)
+    assert not list(output.rglob("*.json"))
+
+
+def test_late_transform_failure_preserves_the_last_complete_day(con, tmp_path, monkeypatch):
+    output = tmp_path / "silver"
+    inputs = a_day_of_bronze(tmp_path)
+    build_silver(con, *inputs, str(output), DAY)
+    before = files(output)
+    write_bronze(Path(inputs[0]), bazaar_payload(BASE_MS + 60000, DIAMOND=([entry(99.)], [])))
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("catalogue failed")
+
+    monkeypatch.setattr("silver.job.read_items", fail)
+    with pytest.raises(RuntimeError, match="catalogue"):
+        build_silver(con, *inputs, str(output), DAY)
+    assert files(output) == before
+    assert publication(output)["status"] == "complete"
+
+
+def test_interrupted_publication_is_visible_and_can_be_retried(con, tmp_path, monkeypatch):
+    output = tmp_path / "silver"
+    inputs = a_day_of_bronze(tmp_path)
+    build_silver(con, *inputs, str(output), DAY)
+    target = output / "snapshots" / f"dt={DAY}" / "part-0.parquet"
+    previous = target.read_bytes()
+    replace = Path.replace
+
+    def interrupt(path, dest):
+        if dest == target:
+            raise OSError("interrupted")
+        return replace(path, dest)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", interrupt)
+        with pytest.raises(OSError, match="interrupted"):
+            build_silver(con, *inputs, str(output), DAY)
+    assert target.read_bytes() == previous
+    assert publication(output)["status"] == "publishing"
+    build_silver(con, *inputs, str(output), DAY)
+    assert publication(output)["status"] == "complete"
+
+
+def test_pretty_printed_objects_and_malformed_objects_in_one_build(con, tmp_path):
+    inputs = a_day_of_bronze(tmp_path)
+    for directory in inputs:
+        path = next(p for p in Path(directory).rglob("*.json.gz") if gzip.decompress(p.read_bytes()) != b"{truncated")
+        payload = json.loads(gzip.decompress(path.read_bytes()))
+        path.write_bytes(gzip.compress(json.dumps(payload, indent=2).encode()))
+    counts = build_silver(con, *inputs, str(tmp_path / "silver"), DAY)
+    assert counts["quotes"] == 6
+    assert counts["election"] == 3
+    assert counts["rejects"] == 1
+    assert counts["dim_products"] == 2
+
+
+def test_truncated_gzip_cannot_replace_a_complete_day(con, tmp_path):
+    output = tmp_path / "silver"
+    inputs = a_clean_day_of_bronze(tmp_path)
+    build_silver(con, *inputs, str(output), DAY)
+    before = files(output)
+    (Path(inputs[0]) / "corrupt.json.gz").write_bytes(gzip.compress(b'{"success":true}')[:15])
+    with pytest.raises((EOFError, OSError)):
+        build_silver(con, *inputs, str(output), DAY)
+    assert files(output) == before
+    assert publication(output)["status"] == "complete"

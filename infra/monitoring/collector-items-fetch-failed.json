@@ -1,15 +1,15 @@
 {
   "displayName": "Bazaar items, election or silver run failed",
   "documentation": {
-    "content": "A scheduled fetch of the items catalogue (daily, 00:15 UTC) or the mayor election (hourly, :10) failed: the scheduler's call errored, which covers the collector answering 500 or being unreachable, or the payload was quarantined. The scheduler does not retry, so that fetch is missing from bronze.\n\nThe items catalogue changes rarely, and the next day's fetch records whatever is current. The election is served as current state only, so a missed hour cannot be recovered, but the mayor changes only about every five days: an hour is lost only if the change fell inside it. To recover now, run the job by hand: `gcloud scheduler jobs run items-collector-daily --location us-central1` or `gcloud scheduler jobs run election-collector-hourly --location us-central1`.\n\nIf the job is `gold-nightly-daily` (daily, 01:00 UTC), the bazaar-silver execution never started, for example because `bazaar-scheduler` lost `roles/run.invoker` on the job, so *silver build failed* cannot fire. Nothing is lost: yesterday stays unbuilt until it runs. Fix the cause, then `gcloud scheduler jobs run gold-nightly-daily --location us-central1`, which builds the day before today, never across 01:00 UTC.",
+    "content": "The daily items or hourly election fetch failed, or a scheduler call failed. Upstream errors return HTTP 200, so check the structured outcome. A duplicate indicates successful collection.\n\nThe items catalogue changes rarely, and the next day's fetch records whatever is current. The election is served as current state only, so a missed hour cannot be recovered, but the mayor changes only about every five days: an hour is lost only if the change fell inside it. To recover now, run the job by hand: `gcloud scheduler jobs run items-collector-daily --location us-central1` or `gcloud scheduler jobs run election-collector-hourly --location us-central1`.\n\nIf the job is `gold-nightly-daily` (daily, 01:00 UTC), the bazaar-silver execution never started, for example because `bazaar-scheduler` lost `roles/run.invoker` on the job, so *silver build failed* cannot fire. Nothing is lost: yesterday stays unbuilt until it runs. Fix the cause, then `gcloud scheduler jobs run gold-nightly-daily --location us-central1`, which builds the day before today, never across 01:00 UTC.",
     "mimeType": "text/markdown"
   },
   "combiner": "OR",
   "conditions": [
     {
-      "displayName": "Items, election or silver scheduler call errored, or an items or election payload was quarantined",
+      "displayName": "Scheduler failed or items or election fetch failed",
       "conditionMatchedLog": {
-        "filter": "(resource.type=\"cloud_scheduler_job\" AND (resource.labels.job_id=\"items-collector-daily\" OR resource.labels.job_id=\"election-collector-hourly\" OR resource.labels.job_id=\"gold-nightly-daily\") AND severity>=ERROR) OR (resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"bazaar-collector\" AND (jsonPayload.source=\"items\" OR jsonPayload.source=\"election\") AND jsonPayload.outcome=\"quarantined\")"
+        "filter": "(resource.type=\"cloud_scheduler_job\" AND (resource.labels.job_id=\"items-collector-daily\" OR resource.labels.job_id=\"election-collector-hourly\" OR resource.labels.job_id=\"gold-nightly-daily\") AND severity>=ERROR) OR (resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"bazaar-collector\" AND (jsonPayload.source=\"items\" OR jsonPayload.source=\"election\") AND (jsonPayload.outcome=\"quarantined\" OR jsonPayload.outcome=\"sink_error\" OR jsonPayload.outcome=\"http_error\" OR jsonPayload.outcome=\"network_error\"))"
       }
     }
   ],

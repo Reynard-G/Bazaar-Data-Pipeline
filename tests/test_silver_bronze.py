@@ -152,3 +152,14 @@ def test_staged_quotes_carry_no_object_key(con, bronze):
     write_bronze(bronze, bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], [])))
 
     assert "object_key" not in stage_bronze(con, str(bronze)).quotes.columns
+
+
+def test_empty_status_array_preserves_the_book_with_unknown_totals(con, bronze):
+    payload = bazaar_payload(LAST_UPDATED_MS, DIAMOND=([entry(100.0)], []))
+    payload["products"]["DIAMOND"]["quick_status"] = []
+    write_bronze(bronze, payload)
+
+    (row,) = collect(stage_bronze(con, str(bronze)).quotes)
+    assert row.best_sell_price == 100.0
+    assert row.quick_buy_moving_week is None
+    assert row.quick_sell_moving_week is None

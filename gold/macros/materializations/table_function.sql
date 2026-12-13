@@ -3,7 +3,7 @@
     called with (ADR-028). dbt has no built-in materialization for one.
 #}
 {% materialization table_function, adapter='bigquery' -%}
-  {%- set arguments = config.get('arguments', as_of_time() ~ ' TIMESTAMP') -%}
+  {%- set arguments = config.meta_get('arguments', as_of_time() ~ ' TIMESTAMP') -%}
   {{ run_hooks(pre_hooks) }}
   {% call statement('main') -%}
     CREATE OR REPLACE TABLE FUNCTION {{ this }}({{ arguments }}) AS (

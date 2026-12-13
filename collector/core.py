@@ -65,6 +65,9 @@ class FetchRecord:
     object_key: str | None = None
     error: str | None = None
     attempt: int = 0  # 0 for a scheduled fetch, then 1, 2 for retries after a stale book
+    scheduled_at_ms: int | None = None
+    handler_started_ms: int | None = None
+    schedule_lag_ms: int | None = None  # Includes delivery, startup and any queue retries.
 
 
 def utc_now() -> datetime:
@@ -106,6 +109,10 @@ def parse_envelope(body: bytes, count_field: str) -> tuple[int, int]:
     last_updated = doc.get("lastUpdated")
     if type(last_updated) is not int or last_updated <= 0:  # type() check also rejects bools
         raise ValueError(f"lastUpdated is not a positive integer: {last_updated!r}")
+    # Current Hypixel timestamps have 13 digits in milliseconds. Reject
+    # seconds and microseconds before constructing a date or advancing the grid.
+    if not 10**12 <= last_updated < 10**13:
+        raise ValueError(f"lastUpdated must be epoch milliseconds: {last_updated!r}")
     entries = doc.get(count_field)
     if not isinstance(entries, (dict, list)) or not entries:
         raise ValueError(f"{count_field!r} is missing or empty")
@@ -128,29 +135,38 @@ def collect_once(
     now: Callable[[], datetime] = utc_now,
     emit: Callable[[FetchRecord], None] = emit_json,
     attempt: int = 0,
+    scheduled_at_ms: int | None = None,
+    handler_started_ms: int | None = None,
 ) -> FetchRecord:
-    run_id = uuid.uuid4().hex[:12]
+    base = dict(
+        source=source.name,
+        run_id=uuid.uuid4().hex[:12],
+        attempt=attempt,
+        scheduled_at_ms=scheduled_at_ms,
+        handler_started_ms=handler_started_ms,
+        schedule_lag_ms=(
+            handler_started_ms - scheduled_at_ms
+            if scheduled_at_ms is not None and handler_started_ms is not None else None
+        ),
+    )
 
     try:
         result = fetcher.get(source.url)
     except FetchError as exc:
         fetched_at = now()
         record = FetchRecord(
-            source.name, run_id, fetched_at.isoformat(), Outcome.NETWORK_ERROR, error=str(exc), attempt=attempt
+            **base, fetched_at=fetched_at.isoformat(), outcome=Outcome.NETWORK_ERROR, error=str(exc)
         )
         return _finish(record, fetched_at, log_sink, emit)
 
     fetched_at = now()
-    base = dict(
-        source=source.name,
-        run_id=run_id,
+    base.update(
         fetched_at=fetched_at.isoformat(),
         http_status=result.status,
         latency_ms=result.latency_ms,
         payload_bytes=len(result.body),
         sha256=hashlib.sha256(result.body).hexdigest(),
         cache_control=result.cache_control,
-        attempt=attempt,
     )
 
     if result.status != 200:
@@ -165,7 +181,7 @@ def collect_once(
         last_updated, count = parse_envelope(result.body, source.count_field)
     except ValueError as exc:
         # Bad payloads are kept for inspection but never enter bronze.
-        key = quarantine_key(source.name, fetched_at, run_id)
+        key = quarantine_key(source.name, fetched_at, base["run_id"])
         outcome, error = Outcome.QUARANTINED, str(exc)
         try:
             sink.write_if_absent(key, compressed, "application/gzip")

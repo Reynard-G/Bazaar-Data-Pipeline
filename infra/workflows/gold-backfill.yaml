@@ -53,6 +53,12 @@ main:
                               job: bazaar-silver
                               label: ${"silver " + day}
                               job_args: ${["--lake=/lake", "--date=" + day]}
+    - preflight:
+        call: run_job
+        args:
+          job: bazaar-dbt
+          label: ${"preflight " + start + " through " + end}
+          job_args: '${["test", "--target", target, "--select", "quotes_day_is_complete", "--vars", "{day: \"" + end + "\", preflight_start: \"" + start + "\"}"]}'
     - prep:
         call: run_job
         args:

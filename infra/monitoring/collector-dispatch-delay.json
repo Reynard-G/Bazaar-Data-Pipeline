@@ -1,0 +1,33 @@
+{
+  "alertStrategy": {
+    "autoClose": "3600s"
+  },
+  "combiner": "OR",
+  "conditions": [
+    {
+      "conditionThreshold": {
+        "aggregations": [
+          {
+            "alignmentPeriod": "60s",
+            "perSeriesAligner": "ALIGN_PERCENTILE_95"
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "duration": "0s",
+        "filter": "metric.type=\"cloudtasks.googleapis.com/queue/task_attempt_delays\" AND resource.type=\"cloud_tasks_queue\" AND resource.label.queue_id=\"bazaar-fanout\"",
+        "thresholdValue": 10000
+      },
+      "displayName": "p95 dispatch delay over 10 seconds"
+    }
+  ],
+  "displayName": "Bazaar task dispatch delayed",
+  "documentation": {
+    "content": "The 95th percentile dispatch delay exceeded 10 seconds in a minute. A late successful task can miss its book. Compare task attempt delays with Cloud Run request latency, collector fetches and stored books before attributing the gap.",
+    "mimeType": "text/markdown"
+  },
+  "enabled": true,
+  "notificationChannels": [
+    "projects/skyblock-market-analytics/notificationChannels/12636301856303790699"
+  ],
+  "severity": "WARNING"
+}
