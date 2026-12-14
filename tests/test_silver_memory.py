@@ -10,11 +10,12 @@ from silver.memory import GIB, MemoryProbe, directory_bytes
 
 def write_v2(root, current, peak=None, limit="max", anon=0, file=0, shmem=0):
     root.mkdir(parents=True, exist_ok=True)
-    (root / "memory.current").write_text(f"{current}\n")
     if peak is not None:
         (root / "memory.peak").write_text(f"{peak}\n")
     (root / "memory.max").write_text(f"{limit}\n")
     (root / "memory.stat").write_text(f"anon {anon}\nfile {file}\nkernel 4096\nshmem {shmem}\n")
+    # Expose the new peak only once the background probe can read its breakdown.
+    (root / "memory.current").write_text(f"{current}\n")
 
 
 def write_v1(root, usage, max_usage, limit, rss=0, cache=0, shmem=0):
