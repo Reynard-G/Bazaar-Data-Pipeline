@@ -2,15 +2,16 @@
 
 from pathlib import Path
 
-from silver.bronze import LEVELS
+from silver.bronze import BAZAAR_COLUMNS, LEVELS
 
 
-def write_depth(db, files, path: Path):
+def write_depth(db, files, path: Path, quote_sink=None):
     """Write one UTC hour from immutable, timestamp-named local objects."""
     docs = db.read_json([str(p) for p in files], format="unstructured", filename=True,
-                        hive_partitioning=False, columns={"lastUpdated": "BIGINT", "products":
+                        hive_partitioning=False, columns=BAZAAR_COLUMNS if quote_sink else {"lastUpdated": "BIGINT", "products":
                         f"MAP(VARCHAR, STRUCT(buy_summary {LEVELS}, sell_summary {LEVELS}))"})
-    docs.query("docs", """
+    status = ", p.value.quick_status AS quick_status" if quote_sink else ""
+    docs.query("docs", f"""
         CREATE TEMP TABLE sampled_books AS
         WITH expanded AS (
             SELECT lastUpdated AS source_ms, filename AS object_key,
@@ -19,7 +20,7 @@ def write_depth(db, files, path: Path):
             FROM docs
         )
         SELECT source_ms, object_key, seq, p.key AS product_id,
-               p.value.buy_summary AS asks, p.value.sell_summary AS bids
+               p.value.buy_summary AS asks, p.value.sell_summary AS bids{status}
         FROM expanded
     """)
     try:
@@ -29,6 +30,8 @@ def write_depth(db, files, path: Path):
         expected = {(str(p), int(p.name.split(".")[0])) for p in files}
         if len(actual) != len(files) or {(key, stamp) for key, stamp, _ in actual} != expected:
             raise ValueError("Unexpected, empty or mistimed snapshot")
+        if quote_sink:
+            quote_sink(db.table('sampled_books'))
         expected_sides = 2 * db.execute("SELECT count(*) FROM sampled_books").fetchone()[0]
         write_runs(db, path)
         observed = db.execute("""

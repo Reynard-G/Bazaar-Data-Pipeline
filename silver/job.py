@@ -95,41 +95,46 @@ def _prepare(
     dimension and the counts, so everything downstream runs against the output itself.
     """
     bronze = stage_bronze(con, bronze_path)
-    _require_day(bronze.documents, "bazaar", day)
-    write_quotes(bronze.quotes, f"{output_root}/quotes", day)
-    write_partitioned(
-        _by_utc_day(encode_snapshots(bronze.documents, day)), f"{output_root}/snapshots", "source_timestamp", day
-    )
-    election = read_election(con, election_path)
-    _require_day(election.perks, "election", day)
-    write_partitioned(
-        _by_utc_day(election.perks.project(f"*, {date_literal(day)} AS batch_date")),
-        f"{output_root}/election",
-        "source_timestamp, role, perk_name NULLS FIRST",
-        day,
-    )
-    write_partitioned(
-        _for_day(bronze.rejects.union(election.rejects), day), f"{output_root}/rejects", "object_key", day
-    )
+    return write_core(con, bronze, items_path, election_path, output_root, day, TABLES)
 
-    quotes = read_partition(con, f"{output_root}/quotes", day)
-    # Everything anomalous in the books is recorded rather than dropped, and the gold layer
-    # excludes it deliberately. A product absent from the catalogue is not an anomaly: the
-    # dimension carries it as is_bazaar_native.
-    write_partitioned(
-        _for_day(check_quotes(quotes, day).union(check_level_order(quotes, day)), day),
-        f"{output_root}/exceptions",
-        "product_id, exception_type, details_json",
-        day,
-    )
-    # The dimension is the catalogue as this day knew it, so it is a daily slice like the
-    # rest. Current state is the newest partition, never the table read whole.
-    dimension = build_product_dimension(
-        quotes.project("product_id").distinct(), read_items(con, items_path, through=day), day
-    )
-    write_partitioned(_for_day(dimension, day), f"{output_root}/dim_products", "product_id, valid_from", day)
 
-    return {table: _count_day(con, f"{output_root}/{table}", day) for table in TABLES}
+def write_core(con, bronze, items_path, election_path, output_root, day, tables):
+    """Write selected core files privately. Only build_silver publishes to live paths."""
+    if bronze is not None:
+        _require_day(bronze.documents, "bazaar", day)
+    if "snapshots" in tables:
+        write_partitioned(
+            _by_utc_day(encode_snapshots(bronze.documents, day)), f"{output_root}/snapshots", "source_timestamp", day
+        )
+    if "election" in tables or "rejects" in tables:
+        election = read_election(con, election_path)
+        _require_day(election.perks, "election", day)
+        if "election" in tables:
+            write_partitioned(
+                _by_utc_day(election.perks.project(f"*, {date_literal(day)} AS batch_date")),
+                f"{output_root}/election", "source_timestamp, role, perk_name NULLS FIRST", day,
+            )
+        if "rejects" in tables:
+            write_partitioned(
+                _for_day(bronze.rejects.union(election.rejects), day), f"{output_root}/rejects", "object_key", day
+            )
+
+    if "quotes" in tables:
+        write_quotes(bronze.quotes, f"{output_root}/quotes", day)
+    if "exceptions" in tables or "dim_products" in tables:
+        quotes = read_partition(con, f"{output_root}/quotes", day) if "quotes" in tables else bronze.quotes
+        if "exceptions" in tables:
+            write_partitioned(
+                _for_day(check_quotes(quotes, day).union(check_level_order(quotes, day)), day),
+                f"{output_root}/exceptions", "product_id, exception_type, details_json", day,
+            )
+        if "dim_products" in tables:
+            dimension = build_product_dimension(
+                quotes.project("product_id").distinct(), read_items(con, items_path, through=day), day
+            )
+            write_partitioned(_for_day(dimension, day), f"{output_root}/dim_products", "product_id, valid_from", day)
+
+    return {table: _count_day(con, f"{output_root}/{table}", day) for table in tables}
 
 
 def read_partition(con: DuckDBPyConnection, path: str, day: date) -> DuckDBPyRelation:

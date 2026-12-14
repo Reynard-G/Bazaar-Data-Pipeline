@@ -65,7 +65,8 @@ def _inventory(manifest, sources):
     return groups, counts, sha256(raw).hexdigest()
 
 
-def _partition(db, source, group, root, partition, seen):
+def _partition(db, source, group, root, partition, seen, *, quote_sink=None,
+               candidate_tables=("ballots", "results")):
     def target(table):
         path = root / table / partition / "part-0.parquet"
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -84,7 +85,10 @@ def _partition(db, source, group, root, partition, seen):
             elections.append(doc)
         files.append(path)
     if source == "bazaar":
-        write_depth(db, files, target("depth"))
+        if quote_sink is None:
+            write_depth(db, files, target("depth"))
+        else:
+            write_depth(db, files, target("depth"), quote_sink)
     elif source == "items":
         catalogue = target("catalogue")
         write_catalogue(db, files, catalogue)
@@ -95,11 +99,23 @@ def _partition(db, source, group, root, partition, seen):
         if {v[0] for v in versions} != {stamp for _, stamp, _ in group} or any(n != u for _, n, u in versions):
             raise ValueError("Missing catalogue version or invalid item identity")
     else:
-        for name in ("ballots", "results"):
+        for name in candidate_tables:
             rows = []
             for doc in elections:
                 rows.extend(candidate_rows(doc, first_seen_ms=seen.get(doc["lastUpdated"]), results=name == "results"))
             write_candidates(db, rows, target(name))
+
+
+def release_manifest(db, root, counts, digest, seen_csv):
+    records = []
+    for path in sorted(root.rglob("*.parquet")):
+        rows = db.execute("SELECT count(*) FROM read_parquet(?, hive_partitioning=false)", [str(path)]).fetchone()[0]
+        records.append(dict(path=path.relative_to(root).as_posix(), rows=rows,
+                            bytes=path.stat().st_size, sha256=sha256(path.read_bytes()).hexdigest()))
+    report = dict(version=1, status="complete", inventory_sha256=digest, inputs=counts, files=records,
+                  observations_sha256=sha256(seen_csv.read_bytes()).hexdigest() if seen_csv else None)
+    (root / "manifest.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    return report
 
 
 def build_extensions(db, manifest, output, sources, seen_csv=None):
@@ -114,14 +130,7 @@ def build_extensions(db, manifest, output, sources, seen_csv=None):
 
         for (source, partition), group in sorted(groups.items()):
             _partition(db, source, group, root, partition, seen)
-        records = []
-        for path in sorted(root.rglob("*.parquet")):
-            rows = db.execute("SELECT count(*) FROM read_parquet(?, hive_partitioning=false)", [str(path)]).fetchone()[0]
-            records.append(dict(path=path.relative_to(root).as_posix(), rows=rows,
-                                bytes=path.stat().st_size, sha256=sha256(path.read_bytes()).hexdigest()))
-        report = dict(version=1, status="complete", inventory_sha256=digest, inputs=counts, files=records,
-                      observations_sha256=sha256(seen_csv.read_bytes()).hexdigest() if seen_csv else None)
-        (root / "manifest.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+        report = release_manifest(db, root, counts, digest, seen_csv)
         root.rename(output)
     return report
 
