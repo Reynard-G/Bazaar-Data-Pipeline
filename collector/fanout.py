@@ -9,6 +9,7 @@ container only wakes for the fetch itself.
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from threading import Lock
 
 from collector.core import FetchRecord, Outcome
 from collector.sources import SOURCES, Source
@@ -22,7 +23,7 @@ DEFAULT_LOOKAHEAD_MINUTES = 1
 DEFAULT_PHASE_SECONDS = 8
 
 # How long after a publication to fetch. Every Hypixel restart moves its publication grid,
-# so the phase follows the newest lastUpdated seen. Fetches 3 s after a publication were
+# so the phase follows the accepted grid. Fetches 3 s after a publication were
 # served the previous book 1.1% of the time, 5.4 s after 0.22%, 9.4 s after 0.03%; 10 s is
 # also as far as possible from the next publication, where fetch jitter can skip a book.
 PUBLICATION_MARGIN_MS = 10_000
@@ -34,11 +35,11 @@ STALLED_AFTER_MS = 60_000
 RETRY_DELAY_SECONDS = 4
 MAX_RETRIES = 2
 
-# Hypixel publishes a book late now and then, never early: 21 to 64 a day were about a second
-# late from 2026-11-07. A newer book less than this far behind the remembered grid is one of
-# those, not a moved grid. A restart that moves the grid by less is not followed either, so
-# the fetch then lands at least 7 s after publication instead of 10.
+# Keep the established phase for ordinary publication jitter. Larger moves
+# need two distinct books on the new grid. Normal books in the Dec 11–13
+# traces tended to vary by tens of milliseconds, so allow 500 ms of spread.
 LATE_PUBLICATION_MS = 3_000
+PHASE_AGREEMENT_MS = 500
 
 
 def needs_retry(record: FetchRecord, source: Source, attempt: int) -> bool:
@@ -51,18 +52,62 @@ def needs_retry(record: FetchRecord, source: Source, attempt: int) -> bool:
     )
 
 
-def grid_publication(known_ms: int | None, last_updated_ms: int, period_ms: int | None) -> int:
-    """The lastUpdated that places the source's publication grid, after fetching one more book.
+def phase_distance(a: int, b: int, period_ms: int) -> int:
+    """Shortest distance between two phases, including across the wrap."""
+    delta = (a - b) % period_ms
+    return min(delta, period_ms - delta)
 
-    Following every newest book lets a late one move the fetch phase, and when the phase sits
-    near the end of the period it wraps: one minute's tasks then fire a period apart from the
-    next minute's, a duplicate, then a gap that loses a book.
-    """
-    if known_ms is None or period_ms is None:
+
+def grid_publication(
+    known_ms: int | None, last_updated_ms: int, period_ms: int | None, *, previous_ms: int | None = None
+) -> int:
+    """Choose the grid anchor. A lone known book is also the previous observation."""
+    if known_ms is None:
         return last_updated_ms
-    if last_updated_ms <= known_ms or (last_updated_ms - known_ms) % period_ms < LATE_PUBLICATION_MS:
+    if previous_ms is None:
+        previous_ms = known_ms
+    elapsed = last_updated_ms - previous_ms
+    if elapsed <= 0:
         return known_ms
-    return last_updated_ms
+    if period_ms is None or elapsed >= STALLED_AFTER_MS:
+        # Hypixel restarts typically leave a 72–94 second gap.
+        return last_updated_ms
+    if previous_ms == known_ms and elapsed < period_ms - PHASE_AGREEMENT_MS:
+        # The first reading may itself have been late. Correct it on a
+        # shortened interval, but ignore millisecond noise near the wrap.
+        return last_updated_ms
+
+    # One delayed book can wrap the next minute's tasks from :16 to
+    # :00. On recovery, :40 to :16 then leaves 36 s between fetches.
+    if (
+        phase_distance(last_updated_ms, known_ms, period_ms) >= LATE_PUBLICATION_MS
+        and phase_distance(previous_ms, known_ms, period_ms) >= LATE_PUBLICATION_MS
+        and phase_distance(last_updated_ms, previous_ms, period_ms) <= PHASE_AGREEMENT_MS
+    ):
+        return last_updated_ms
+    return known_ms
+
+
+class PublicationGrid:
+    """One source on one instance. Only newer publications can confirm a shift."""
+
+    def __init__(self, period_ms: int | None) -> None:
+        self._period = period_ms
+        self._anchor: int | None = None
+        self._latest: int | None = None
+        self._lock = Lock()
+
+    @property
+    def anchor_ms(self) -> int | None:
+        with self._lock:
+            return self._anchor
+
+    def observe(self, published_ms: int) -> None:
+        with self._lock:
+            if self._latest is not None and published_ms <= self._latest:
+                return
+            self._anchor = grid_publication(self._anchor, published_ms, self._period, previous_ms=self._latest)
+            self._latest = published_ms
 
 
 class TaskFanout:
@@ -92,7 +137,7 @@ class TaskFanout:
         """Enqueue collect tasks for the current tick and lookahead ticks.
 
         Lookahead tasks fire PUBLICATION_MARGIN_MS after the source's publication grid, read
-        from last_published_ms, a lastUpdated on that grid (grid_publication). Without one, for a source with no
+        from last_published_ms, a lastUpdated on the accepted grid. Without one, for a source with no
         fixed grid, or with offsets that are not whole publication periods, they fire
         phase_seconds past each offset.
 
@@ -104,8 +149,11 @@ class TaskFanout:
         enqueued = []
         period_ms = SOURCES[source].publication_period_ms
         follows_grid = period_ms is not None and all(offset * 1000 % period_ms == 0 for offset in self._offsets)
+        recovery_window = None
         if last_published_ms is not None and follows_grid:
             phase = timedelta(milliseconds=(last_published_ms + PUBLICATION_MARGIN_MS) % period_ms)
+            if self._lookahead_minutes:
+                recovery_window = timedelta(milliseconds=period_ms - PUBLICATION_MARGIN_MS)
         else:
             phase = timedelta(seconds=self._phase_seconds)
 
@@ -120,10 +168,18 @@ class TaskFanout:
             for offset in self._offsets:
                 task_name = f"{self._parent}/tasks/{source}-{tick}-{offset}"
 
+                schedule_time = tick_base + timedelta(seconds=offset) + phase
                 if minute_offset == 0:
-                    schedule_time = now + timedelta(seconds=offset)
-                else:
-                    schedule_time = tick_base + timedelta(seconds=offset) + phase
+                    if recovery_window is None:
+                        schedule_time = now + timedelta(seconds=offset)
+                    elif now >= schedule_time + recovery_window:
+                        # The next publication is already due. Do not dispatch
+                        # a burst of expired slots after a missing tick.
+                        continue
+                    else:
+                        # The previous tick normally created this task. If it
+                        # failed, keep the remaining slots on the same grid.
+                        schedule_time = max(now, schedule_time)
 
                 if not self._create(task_name, schedule_time, f"{self._collect_url}?source={source}"):
                     continue

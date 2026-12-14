@@ -10,7 +10,7 @@ from tests.test_core import BrokenSink, FakeFetcher, bazaar_body, response
 from collector.__main__ import CollectorHandler, CollectorHTTPServer
 from collector.core import FetchRecord, Outcome
 from collector.fetch import FetchError
-from collector.fanout import DEFAULT_OFFSETS, TaskFanout, needs_retry, parse_offsets
+from collector.fanout import DEFAULT_OFFSETS, PublicationGrid, TaskFanout, needs_retry, parse_offsets
 from collector.sinks import LocalSink
 from collector.sources import SOURCES
 
@@ -264,6 +264,41 @@ def test_lookahead_wraps_the_grid_phase_into_one_publication_period():
     ]
 
 
+@pytest.mark.parametrize("arrival,expected", [
+    (4, [16_400, 36_400, 56_400]),  # Dec 10, 22:35 UTC, after a failed enqueue.
+    (20, [20_000, 36_400, 56_400]),  # Fetch the still-current book immediately.
+    (36, [36_400, 56_400]),  # Do not send a burst for superseded books.
+    (59, [59_000]),
+])
+def test_missing_lookahead_recovers_on_grid(arrival, expected):
+    client = FakeTasksClient()
+    minute = TICK.replace(second=0, microsecond=0)
+    base = epoch_ms(minute)
+    fanout = make_fanout(client, lookahead_minutes=1)
+    fanout.schedule("bazaar", minute + timedelta(seconds=arrival), base - 13_600)
+    times = [epoch_ms(task.schedule_time) - base for task in client.created]
+    assert times == expected + [76_400, 96_400, 116_400]
+
+
+def test_instances_do_not_share_unconfirmed_publications():
+    first, second = PublicationGrid(20_000), PublicationGrid(20_000)
+    first.observe(10_010)
+    first.observe(29_990)  # A 20 ms change must not introduce a 39.98 s interval.
+    assert first.anchor_ms == 10_010
+    first.observe(54_010)
+    assert second.anchor_ms is None
+    second.observe(74_010)
+    assert first.anchor_ms == 10_010
+    assert second.anchor_ms == 74_010
+
+
+def test_cold_start_from_a_book_four_seconds_late():
+    grid = PublicationGrid(20_000)
+    grid.observe(10_400)
+    grid.observe(26_400)
+    assert grid.anchor_ms == 26_400
+
+
 def test_lookahead_keeps_the_fixed_phase_when_offsets_are_off_the_publication_grid():
     # With offsets 0 and 30, no single phase puts both fetches after a publication.
     client = FakeTasksClient()
@@ -375,6 +410,55 @@ def test_an_on_time_book_corrects_a_grid_first_read_from_a_late_one(tmp_path):
     assert grid_after_fetching(tmp_path, late, on_grid) == epoch_ms(on_grid)
 
 
+# Dec 13 UTC. Source timestamps in ms relative to a nearby minute boundary,
+# before, during and after each observed late publication.
+@pytest.mark.parametrize("before,late,after", [
+    pytest.param(26419, 51359, 66429, id="01-00"),
+    pytest.param(26430, 50850, 66435, id="14-45"),
+    pytest.param(26427, 50112, 66443, id="15-10"),
+    pytest.param(26474, 50375, 66421, id="17-33"),
+    pytest.param(46413, 73080, 86422, id="19-16"),
+    pytest.param(26426, 50657, 66474, id="19-49"),
+])
+def test_isolated_delay_keeps_lookahead_spacing(tmp_path, monkeypatch, before, late, after):
+    client = FakeTasksClient()
+    fanout = make_fanout(client, lookahead_minutes=1)
+    minute = TICK.replace(second=0, microsecond=0)
+    base = epoch_ms(minute)
+    # Replay the ordering of observations at three enqueue calls. Include a
+    # delayed tick and a duplicate enqueue of each already scheduled minute.
+    server = serve(tmp_path, fanout, b"")
+    with running(server) as port:
+        for index, (offset, jitter) in enumerate([(before, 4), (late, 36), (after, 7)]):
+            server.fetcher = FakeFetcher(response(bazaar_body(lastUpdated=base + offset)))
+            assert request(port, "POST", "/collect")[0] == 200
+            now = minute + timedelta(minutes=index + 1, seconds=jitter)
+            monkeypatch.setattr("collector.__main__.utc_now", lambda: now)
+            assert request(port, "POST", "/enqueue")[0] == 200
+            client._already_exists.update(task.name for task in client.created)
+            assert request(port, "POST", "/enqueue")[1]["enqueued"] == []
+    times = [epoch_ms(task.schedule_time) for task in client.created[3:]]
+    assert len(times) == 9
+    assert times[0] == base + 120_000 + (before + 10_000) % 20_000
+    assert all(19_900 <= b - a <= 20_100 for a, b in zip(times, times[1:]))
+
+
+@pytest.mark.parametrize("offsets,expected", [
+    ([0, 24_000, 24_000, 0, 20_000], 0),  # Duplicate and older responses cannot confirm.
+    ([0, 24_000, 44_025], 44_025),  # Persistent new publication phase.
+    ([0, 24_000, 40_000, 64_000], 0),  # On-time book breaks confirmation.
+    ([0, 24_000, 48_000], 0),  # Different displacements.
+    ([0, 31_049, 40_000], 0),  # Dec 11 delay exceeded half a period.
+    ([0, 83_250], 83_250),  # Restart after a publishing pause.
+    ([0, 20_000, 39_980], 0),  # Millisecond noise across the phase boundary.
+    ([0, 24_000, 44_000, 40_000], 44_000),  # Late response cannot undo confirmation.
+])
+def test_publication_changes_require_evidence(tmp_path, offsets, expected):
+    start = TICK.replace(second=10, microsecond=10000)
+    moments = [start + timedelta(milliseconds=offset) for offset in offsets]
+    assert grid_after_fetching(tmp_path, *moments) == epoch_ms(start) + expected
+
+
 def test_a_stale_duplicate_schedules_a_retry(tmp_path):
     fanout = StubFanout()
     stale = int(time.time() * 1000) - 24_000
@@ -459,7 +543,7 @@ def test_schedule_lag_survives_upstream_failure_and_missing_headers(header, fail
     handler = object.__new__(CollectorHandler)
     handler.headers = {} if header is None else {"X-Bazaar-Scheduled-Ms": header}
     handler.server = SimpleNamespace(
-        default_source="bazaar", last_published_ms={}, fanout=None, log_sink=None,
+        default_source="bazaar", grids={"bazaar": PublicationGrid(20_000)}, fanout=None, log_sink=None,
         fetcher=FakeFetcher(FetchError("timeout") if failed else response(bazaar_body())), sink=LocalSink(tmp_path),
     )
     statuses = []

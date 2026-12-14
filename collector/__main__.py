@@ -18,8 +18,8 @@ from collector.fanout import (
     DEFAULT_OFFSETS,
     DEFAULT_PHASE_SECONDS,
     SCHEDULE_HEADER,
+    PublicationGrid,
     TaskFanout,
-    grid_publication,
     needs_retry,
     parse_offsets,
 )
@@ -45,10 +45,7 @@ class CollectorHTTPServer(ThreadingHTTPServer):
         self.default_source = default_source
         self.fanout = fanout
         self.log_sink = log_sink
-        # A lastUpdated this instance has fetched, per source, which places Hypixel's
-        # publication grid for the fan-out (grid_publication). An instance that has fetched
-        # nothing yet leaves the fan-out on its fixed phase.
-        self.last_published_ms: dict[str, int] = {}
+        self.grids = {name: PublicationGrid(source.publication_period_ms) for name, source in SOURCES.items()}
 
 
 class CollectorHandler(BaseHTTPRequestHandler):
@@ -107,11 +104,7 @@ class CollectorHandler(BaseHTTPRequestHandler):
             return
 
         if record.last_updated_ms is not None:
-            self.server.last_published_ms[source_name] = grid_publication(
-                self.server.last_published_ms.get(source_name),
-                record.last_updated_ms,
-                SOURCES[source_name].publication_period_ms,
-            )
+            self.server.grids[source_name].observe(record.last_updated_ms)
 
         response = {
             "source": record.source,
@@ -143,7 +136,7 @@ class CollectorHandler(BaseHTTPRequestHandler):
 
         try:
             enqueued = self.server.fanout.schedule(
-                source_name, utc_now(), self.server.last_published_ms.get(source_name)
+                source_name, utc_now(), self.server.grids[source_name].anchor_ms
             )
         except Exception as exc:  # the scheduler sees a failed tick instead of a silent gap
             self._send_json(500, {"source": source_name, "error": repr(exc)})
