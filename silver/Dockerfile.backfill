@@ -1,0 +1,10 @@
+FROM python:3.11-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /app
+COPY silver/requirements.txt /tmp/silver.txt
+COPY collector/requirements.txt /tmp/pins.txt
+RUN pip install --no-cache-dir -r /tmp/silver.txt -c /tmp/pins.txt google-cloud-storage
+COPY silver/ ./silver/
+RUN groupadd -r appuser && useradd -r -g appuser appuser
+USER appuser
+ENTRYPOINT ["python", "-m", "silver.extension_backfill"]
