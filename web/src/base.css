@@ -1,0 +1,21 @@
+*, ::before, ::after { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+button, input { font: inherit; color: inherit; letter-spacing: inherit; }
+button { padding: 0; border: 0; background: none; text-align: inherit; cursor: pointer; }
+button:disabled { cursor: default; opacity: .4; }
+table { border-collapse: collapse; }
+:focus-visible { outline: 3px solid var(--focus, #1a5fb4); outline-offset: 1px; }
+svg text { font-size: 12px; fill: var(--soft); }
+svg text.strong { fill: var(--ink); font-weight: 700; }
+svg .rule { stroke: var(--line); }
+.spark { vertical-align: middle; overflow: visible; }
+.quiet { color: var(--soft); font-size: .875rem; }
+.key { display: inline-block; width: 10px; height: 10px; margin-right: 6px; background: var(--ink); }
+.key.npc { border-radius: 50%; background: var(--npc); }
+.key.offer { background: var(--offer); }
+.key.order { height: 3px; vertical-align: middle; }
+.trip-box { display: inline-flex; align-items: center; }
+.trip-field input { min-width: 0; border: 0; background: none; text-align: right; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
