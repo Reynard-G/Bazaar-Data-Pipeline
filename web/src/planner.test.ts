@@ -49,7 +49,7 @@ test.each(trips)("every plan respects coins, slots and the NPC limit: %o", (trip
     expect(plan.chosen.length + plan.rest.length).toBe(items.length);
     // One row per item, even when it could sell both ways.
     expect(new Set([...plan.chosen, ...plan.rest].map((flip) => flip.id)).size).toBe(items.length);
-    expect(plan.chosen.some((flip) => flip.exit === "offer" && flip.move && flip.move.by > 0)).toBe(false);
+    expect(plan.chosen.some((flip) => flip.exit === "offer" && flip.move)).toBe(false);
     expect(plan.chosen.every((flip) => flip.expected! > 0)).toBe(true);
     if (approach !== "profit") expect(plan.chosen.every((flip) => flip.low! > 0)).toBe(true);
     if (approach === "npc") expect(plan.chosen.every((flip) => flip.exit === "npc")).toBe(true);
@@ -63,7 +63,7 @@ test("totals for 1B coins, 21 slots and 10 hours", () => {
     return [plan.chosen.length, plan.cost, plan.expected, plan.low, plan.profit].map((value) => (value > 1000 ? Math.round(value / 1e5) / 10 : value));
   });
   // Orders, cost, expected profit, if prices drop, if it all sells. Without fill estimates the last two were 62 and 79.4, 41.9 and 41.9, 35.9 and 100.
-  expect(totals).toEqual([[21, 674.6, 50, 63.4, 82.8], [12, 458.1, 28.8, 41.9, 41.9], [21, 748.7, 61.5, 47.6, 105.1]]);
+  expect(totals).toEqual([[21, 684, 47.1, 62, 79.4], [12, 458.1, 28.8, 41.9, 41.9], [21, 816.1, 58, 52, 97.4]]);
 });
 
 test("expected profit counts what fills, what sells, and leftovers going to the top buy order", () => {
@@ -121,11 +121,12 @@ test("a flip that is expected to lose on leftovers is never picked, and limits t
   }
 });
 
-test("a recent rise rules out a sell offer, but not a fall or an NPC sale", () => {
-  const example = exampleMarket({ rose: { sell: 120, past: 70 }, fell: { sell: 120, past: 140 }, npc: { exit: "npc", sell: 120, past: 70 } });
+test("a 20% rise or fall rules out a sell offer, but not an NPC sale", () => {
+  const example = exampleMarket({ rose: { sell: 120, past: 70 }, fell: { sell: 120, past: 140 }, slipped: { sell: 120, past: 120 }, npc: { exit: "npc", sell: 120, past: 70 }, npcFell: { exit: "npc", sell: 120, past: 140 } });
   expect(find("profit", example, small, "rose")).toMatchObject({ group: "avoid", why: "Up 43% in two weeks" });
-  expect(find("profit", example, small, "fell").group).toBe("buy");
-  expect(find("profit", example, small, "npc").group).toBe("buy");
+  expect(find("profit", example, small, "fell")).toMatchObject({ group: "avoid", why: "Down 29% in two weeks" });
+  // 120 to 100 is a 17% fall, which is under the cutoff.
+  for (const id of ["slipped", "npc", "npcFell"]) expect(find("profit", example, small, id).group).toBe("buy");
 });
 
 test("usual margins only leaves out sell offers well above their typical margin", () => {
@@ -151,13 +152,11 @@ test("totals with usual margins only", () => {
     const plan = makePlan(approach, findItems(market, trips[0]!), trips[0]!, { usualOnly: true });
     return [plan.chosen.length, Math.round(plan.expected / 1e5) / 10];
   });
-  expect(totals).toEqual([[17, 39.1], [12, 28.8], [21, 54.2]]);
+  expect(totals).toEqual([[17, 39.1], [12, 28.8], [21, 53.1]]);
 });
 
-test("Chimera I is held back by its margin, not its one-month fall", () => {
-  const flip = find("profit", market, trips[0]!, "Chimera I");
-  expect(flip.move!.by).toBeLessThan(-0.2);
-  expect(flip).toMatchObject({ group: "next", why: "Margin under 3%" });
+test("Chimera I is left alone after its one-month fall", () => {
+  expect(find("profit", market, trips[0]!, "Chimera I")).toMatchObject({ group: "avoid", why: "Down 34% in a month" });
 });
 
 test("a skipped item leaves the plan and says so", () => {

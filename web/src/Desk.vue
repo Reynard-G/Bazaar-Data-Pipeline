@@ -128,7 +128,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
             <button type="button" class="link back" @click="pickedId = null">Back to list</button>
             <h1>{{ current.name }}</h1>
             <span class="where">{{ position >= 0 ? `Order ${position + 1} of ${shown.chosen.length}` : "Not in your plan" }}</span>
-            <p v-if="current.move" :class="current.exit === 'offer' && current.move.by > 0 ? 'alert' : 'where'">{{ moved(current.move) }}. {{ current.exit === "npc" ? "The NPC price stays fixed." : current.move.by > 0 ? "Flips like this earned less after a rise." : "" }}</p>
+            <p v-if="current.move" :class="current.exit === 'offer' ? 'alert' : 'where'">{{ moved(current.move) }}. {{ current.exit === "npc" ? "The NPC price stays fixed." : current.move.by > 0 ? "Flips like this earned less after a rise." : "Plans that allowed items like this earned the same or less." }}</p>
             <p class="acts">
               <template v-if="position >= 0"><button type="button" class="press" :disabled="!position" @click="step(-1)">Previous</button><button type="button" class="press" :disabled="position === shown.chosen.length - 1" @click="step(1)">Next</button></template>
               <button v-if="(position >= 0 && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>

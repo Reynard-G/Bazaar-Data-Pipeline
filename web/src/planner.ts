@@ -347,7 +347,7 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
     const flip: Flip = { ...item, ...sale, cost: sale.units * item.buy, group: "next", why: "" };
     const leave = (group: Group, why: string) => left.push({ ...flip, group, why });
     if (skipped.has(item.id)) leave("next", "You skipped this");
-    else if (sale.exit === "offer" && item.move && item.move.by > 0) leave("avoid", moved(item.move));
+    else if (sale.exit === "offer" && item.move) leave("avoid", moved(item.move));
     else if (sale.low === null) leave("avoid", "Not enough price history");
     else if (sale.exit === "offer" && sale.low <= 0 && approach !== "profit") leave("avoid", "Loses if prices drop");
     else if (!allowed.length) leave("next", approach === "npc" ? "No profit at an NPC" : "Unusually high margin");

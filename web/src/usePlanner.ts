@@ -8,7 +8,7 @@ export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "
 export const GROUPS: Record<Group, { title: string; text: string }> = {
   buy: { title: "Buy these", text: "Biggest profit first" },
   next: { title: "Next in line", text: "Fine flips that didn’t fit, or make too little to need a slot" },
-  avoid: { title: "Leave alone", text: "The price jumped recently, or a price drop would cost more than you’d make" },
+  avoid: { title: "Leave alone", text: "The price moved 20% or more recently, or a price drop would cost more than you’d make" },
 };
 export type SortKey = "name" | "buy" | "sell" | "units" | "likely" | "cost" | "margin" | "expected";
 
