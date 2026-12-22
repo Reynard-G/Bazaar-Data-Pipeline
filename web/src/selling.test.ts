@@ -1,0 +1,159 @@
+import { expect, test } from "vitest";
+import { nextTick } from "vue";
+import { changeSave, open, type Page } from "./testPage";
+
+const HOUR = 36e5;
+function placeNamed(page: Page, name: string) {
+  const flip = page.shown.value.chosen.find((other) => other.name === name)!;
+  page.place(flip);
+  return page.placed.get(flip.id)!;
+}
+/** Buys and collects one flip, and returns the key it is sold under. */
+function hold(page: Page, name: string, units?: number) {
+  const { id } = placeNamed(page, name);
+  page.collect(id, units);
+  return [...page.holdings.keys()].at(-1)!;
+}
+const lowest = (page: Page, key: string) => page.market.value.book[page.holdings.get(key)!.order.id]![1][0]![0];
+
+test("collected units wait to be sold, holding their coins and the slot a sell offer needs", async () => {
+  const page = await open();
+  page.trip.slots = 3;
+  const order = placeNamed(page, "Shard Kraken"), got = Math.floor(order.units / 2);
+  page.collect(order.id, got);
+  expect(page.placed.size).toBe(0);
+  expect([...page.holdings.values()]).toMatchObject([{ units: got, way: "offer", listedAt: null, order: { id: order.id, buy: order.buy } }]);
+  expect(page.shown.value.chosen).toHaveLength(2);
+  expect(page.held.value).toEqual({ slots: 1, coins: got * order.buy, npcSales: 0 });
+});
+
+test("an order that got nothing frees everything", async () => {
+  const page = await open(), order = placeNamed(page, "Shard Kraken");
+  page.collect(order.id, 0);
+  expect([page.placed.size, page.holdings.size]).toEqual([0, 0]);
+  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: 0 });
+});
+
+test("collecting moves through the placed orders, then on to selling", async () => {
+  const page = await open();
+  for (let order = 0; order < 3; order++) page.place(page.current.value!);
+  const [first, second, third] = [...page.placed.keys()];
+  page.collect(first!);
+  expect(page.pickedId.value).toBe(second);
+  page.collect(second!);
+  page.collect(third!);
+  expect(page.pickedId.value).toBeNull();
+  expect(page.view.value).toBe("sell");
+  expect(page.holding.value!.order.id).toBe(first);
+});
+
+test("today's NPC sales use up the limit until midnight UTC", async () => {
+  const page = await open(), key = hold(page, "Enchanted Ancient Claw"), { order, units } = page.holdings.get(key)!;
+  expect(page.held.value).toEqual({ slots: 0, coins: units * order.buy, npcSales: units * order.sell });
+  page.sell(key);
+  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: units * order.sell });
+  // Example prices are from 01:21 UTC, so a day away crosses into the next limit.
+  page.trip.hours = 24;
+  expect(page.held.value.npcSales).toBe(0);
+});
+
+test("a listed offer warns when undercut, and can move back in front", async () => {
+  const page = await open(), key = hold(page, "Shard Kraken"), first = page.routes.value.find((route) => route.way === "offer")!.price;
+  page.list(key, first);
+  expect(page.holdings.get(key)).toMatchObject({ asking: first, listedAt: page.market.value.taken + 1e4 });
+  expect(page.isUndercut(page.holdings.get(key)!)).toBe(false);
+  expect(page.holdings.get(key)!.startedLowest).toBe(true);
+  page.list(key, lowest(page, key) + 5);
+  expect(page.holdings.get(key)!.startedLowest).toBe(false);
+  expect(page.isUndercut(page.holdings.get(key)!)).toBe(true);
+  page.list(key, lowest(page, key) - 0.1);
+  expect(page.isUndercut(page.holdings.get(key)!)).toBe(false);
+});
+
+test("listing goes to the next item, and leaves the plan alone", async () => {
+  const page = await open(), first = hold(page, "Shard Kraken"), second = hold(page, "Essence Undead");
+  const plan = page.shown.value.chosen.map((flip) => [flip.id, flip.units]);
+  page.view.value = "sell";
+  page.pickedKey.value = first;
+  page.list(first, 200000);
+  expect(page.holding.value!.key).toBe(second);
+  expect(page.shown.value.chosen.map((flip) => [flip.id, flip.units])).toEqual(plan);
+});
+
+test("selling part of an offer keeps the rest listed, and undoing puts it back", async () => {
+  const page = await open(), key = hold(page, "Shard Kraken"), { units, order } = page.holdings.get(key)!;
+  page.list(key, 200000);
+  page.sell(key, 100);
+  expect(page.holdings.get(key)).toMatchObject({ units: units - 100, asking: 200000 });
+  expect(page.made.value).toBeCloseTo(100 * (200000 * 0.98875 - order.buy), 3);
+  page.sell(key);
+  expect(page.holdings.size).toBe(0);
+  expect(page.held.value.slots).toBe(0);
+  page.undoSale(page.sales.value[0]!);
+  page.undoSale(page.sales.value[0]!);
+  expect(page.holdings.get(key)).toMatchObject({ units, asking: 200000 });
+  expect(page.made.value).toBe(0);
+});
+
+test("the same item can be held twice at different prices", async () => {
+  const page = await open(), first = hold(page, "Shard Kraken");
+  page.checkPrice(page.shown.value.chosen.find((flip) => flip.name === "Shard Kraken")!, 159000);
+  const second = hold(page, "Shard Kraken");
+  expect(second).not.toBe(first);
+  expect(page.holdings.get(second)!.order.buy).toBe(159000);
+  expect(page.holdings.size).toBe(2);
+});
+
+test("undoing a collection brings the order back, unless the item was ordered again", async () => {
+  const page = await open(), order = placeNamed(page, "Shard Kraken");
+  page.collect(order.id, 5);
+  const key = [...page.holdings.keys()][0]!;
+  page.undoCollected(key);
+  expect(page.placed.get(order.id)).toEqual(order);
+  expect(page.holdings.size).toBe(0);
+  page.collect(order.id, 5);
+  placeNamed(page, "Shard Kraken");
+  expect(page.canUndoCollected([...page.holdings.values()][0]!)).toBe(false);
+});
+
+test("a reload keeps unsold items and sales, and an older save still loads", async () => {
+  const page = await open(), kept = hold(page, "Shard Kraken"), sold = hold(page, "Enchanted Ancient Claw");
+  page.list(kept, 200000);
+  page.sell(sold);
+  await nextTick();
+  const again = await open();
+  expect([...again.holdings.values()]).toEqual([...page.holdings.values()]);
+  expect(again.sales.value).toEqual(page.sales.value);
+  expect(again.made.value).toBe(page.made.value);
+  expect(again.held.value).toEqual(page.held.value);
+  expect(again.shown.value.chosen).toEqual(page.shown.value.chosen);
+
+  changeSave((saved) => { for (const added of ["holdings", "sales"]) delete saved[added]; });
+  const older = await open();
+  expect([older.holdings.size, older.sales.value.length, older.made.value]).toEqual([0, 0, 0]);
+});
+
+test("sales are forgotten after seven days, but unsold items never are", async () => {
+  const page = await open();
+  hold(page, "Shard Kraken");
+  page.sell(hold(page, "Enchanted Ancient Claw"));
+  await nextTick();
+  changeSave((saved) => {
+    saved.sales[0].soldAt -= 8 * 24 * HOUR;
+    saved.holdings[0].order.placedAt -= 30 * 24 * HOUR;
+  });
+  const again = await open();
+  expect([again.sales.value.length, again.holdings.size]).toEqual([0, 1]);
+});
+
+test("a new trip keeps unsold items and today's NPC sales, and restarts the profit count", async () => {
+  const page = await open(), key = hold(page, "Shard Kraken");
+  page.sell(hold(page, "Enchanted Ancient Claw"));
+  const { made, held } = { made: page.made.value, held: page.held.value };
+  page.startNewTrip();
+  expect(page.made.value).toBe(0);
+  expect(page.holdings.has(key)).toBe(true);
+  expect(page.held.value).toEqual(held);
+  page.undoNewTrip();
+  expect(page.made.value).toBe(made);
+});

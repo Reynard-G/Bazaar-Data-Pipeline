@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { price, whole, type Flip, type Level } from "../planner";
+import { price, whole, type Level } from "../planner";
 import { market } from "../usePlanner";
 
-const props = withDefaults(defineProps<{ flip: Flip; rows?: number }>(), { rows: 8 });
-const book = computed(() => market.value.book[props.flip.id] ?? [[], []]);
+const props = withDefaults(defineProps<{ id: string; buying?: Level | null; selling?: Level | null; rows?: number }>(), { rows: 8 });
+const book = computed(() => market.value.book[props.id] ?? [[], []]);
 const total = (levels: Level[]) => levels.reduce((units, level) => units + level[1], 0);
 const near = (levels: Level[]) => {
   const inside = levels.filter(([at]) => Math.abs(at / levels[0]![0] - 1) <= 0.01);
   // The API lists 30 levels a side, so a full list may hide more.
   return (inside.length === 30 ? "at least " : "") + whole(total(inside));
 };
-const ahead = computed(() => book.value[0].filter(([at]) => at > props.flip.buy));
+const ahead = computed(() => {
+  const units = props.buying ? total(book.value[0].filter(([at]) => at > props.buying![0])) : props.selling ? total(book.value[1].filter(([at]) => at < props.selling![0])) : null;
+  return units === null ? "" : units ? `${whole(units)} units are ahead of your ${props.buying ? "buy order" : "sell offer"}.` : "Your price puts you first in line.";
+});
 
 interface Line { level: Level; own: boolean }
 /** One side of the book with the player's order in its place in line, or last when it is further back than the rows shown. */
@@ -21,16 +24,16 @@ function lineUp(levels: Level[], own: Level | null, isAhead: (at: number, mine: 
   const mine = { level: own, own: true }, place = levels.filter(([at]) => isAhead(at, own[0])).length;
   return place < props.rows ? [...lines.slice(0, place), mine, ...lines.slice(place)].slice(0, props.rows) : [...lines.slice(0, props.rows - 1), mine];
 }
-const buys = computed(() => lineUp(book.value[0], [props.flip.buy, props.flip.units], (at, mine) => at > mine));
-const sells = computed(() => lineUp(book.value[1], props.flip.exit === "offer" ? [props.flip.sell, props.flip.units] : null, (at, mine) => at < mine));
+const buys = computed(() => lineUp(book.value[0], props.buying ?? null, (at, mine) => at > mine));
+const sells = computed(() => lineUp(book.value[1], props.selling ?? null, (at, mine) => at < mine));
 const most = computed(() => Math.max(1, ...[...buys.value, ...sells.value].map((line) => line.level[1])));
 const width = (line?: Line) => ({ width: `${(100 * (line?.level[1] ?? 0)) / most.value}%` });
 </script>
 
 <template>
   <div class="order-book">
-    <p>{{ ahead.length ? `${whole(total(ahead))} units are ahead of your buy order.` : "Your price puts you first in line." }}
-      Within 1% of the top price, other buy orders want {{ near(book[0]) }} units<template v-if="flip.exit === 'offer'"> and other sell offers have {{ near(book[1]) }}</template>. Yours is highlighted.</p>
+    <p>{{ ahead }}
+      Within 1% of the top price, other buy orders want {{ near(book[0]) }} units<template v-if="selling || !buying"> and other sell offers have {{ near(book[1]) }}</template>.<template v-if="buying || selling"> Yours is highlighted.</template></p>
     <table>
       <thead><tr><th scope="col">Units</th><th scope="col">Buying at</th><th scope="col">Selling at</th><th scope="col">Units</th></tr></thead>
       <tbody>

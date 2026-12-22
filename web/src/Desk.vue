@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RadioGroupItem, RadioGroupRoot, SplitterGroup, SplitterPanel, SplitterResizeHandle, TabsContent, TabsList, TabsRoot, TabsTrigger } from "reka-ui";
-import { computed, nextTick, reactive } from "vue";
+import { computed, nextTick, reactive, ref, watch } from "vue";
 import CopyValue from "./components/CopyValue.vue";
 import FillChances from "./components/FillChances.vue";
 import FlipMap from "./components/FlipMap.vue";
@@ -9,15 +9,18 @@ import MarginSpark from "./components/MarginSpark.vue";
 import NumberBox from "./components/NumberBox.vue";
 import OrderBook from "./components/OrderBook.vue";
 import RangeToggle from "./components/RangeToggle.vue";
+import SellList from "./components/SellList.vue";
+import SellPanel from "./components/SellPanel.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
 import { about, clock, dropHours, gain, moved, NPC_LIMIT, percent, price, short, whole, wholePercent, type Flip, type Group } from "./planner";
-import { APPROACHES, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, type SortKey } from "./usePlanner";
+import { APPROACHES, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
-  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, priceAge, pricesAreOld, canUpdate,
+  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed,
+  held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
 useNarrowDetail("(max-width: 900px)");
 
@@ -26,9 +29,13 @@ const columns: { key: SortKey | "to" | "trail"; label: string; help?: Topic }[] 
   { key: "to", label: "Sell to", help: "sellTo" }, { key: "sell", label: "Sell at" }, { key: "margin", label: "Margin", help: "margin" }, { key: "trail", label: "Last 30 days", help: "trail" },
   { key: "expected", label: "Expected profit", help: "expected" },
 ];
-const age = computed(() => (priceAge.value < 6e4 ? "just now" : `${Math.round(priceAge.value / 6e4)} min ago`));
 const unestimated = computed(() => shown.value.chosen.filter((flip) => flip.expected === null).length);
-const overspent = computed(() => shown.value.cost - trip.coins * 1e6);
+const used = computed(() => shown.value.cost + held.value.coins);
+const overspent = computed(() => used.value - trip.coins * 1e6);
+const keptSlots = computed(() => (held.value.slots ? ` ${held.value.slots} of your ${trip.slots} slots ${held.value.slots === 1 ? "is" : "are"} kept for sell offers.` : ""));
+/** How many units the player got from the placed order on screen. */
+const got = ref(0);
+watch(() => [current.value?.id, current.value?.units], () => (got.value = current.value?.units ?? 0), { immediate: true });
 
 const folded = reactive(new Set<Group>(["avoid"]));
 const fold = (id: Group) => folded.delete(id) || folded.add(id);
@@ -55,7 +62,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
 </script>
 
 <template>
-  <div class="desk" :class="{ viewing: picked }">
+  <div class="desk" :class="{ viewing: view === 'sell' ? pickedHolding : picked }">
     <header class="toolbar">
       <NumberBox v-model="trip.coins" label="Coins" unit="million" :min="1" :max="100000" :step="50" />
       <NumberBox v-model="trip.slots" label="Order slots" help="slots" :min="1" :max="28" class="few" />
@@ -78,9 +85,9 @@ function note(flip: Flip): { text: string; warn?: boolean } {
 
     <SplitterGroup direction="vertical" class="panes" auto-save-id="desk">
       <SplitterPanel :default-size="50" :min-size="20" class="upper">
-        <TabsRoot default-value="list" class="views">
-          <TabsList class="tabs" aria-label="Views"><TabsTrigger value="list">List</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger></TabsList>
-          <TabsContent value="list" class="scroll" tabindex="-1">
+        <TabsRoot v-model="view" class="views">
+          <TabsList class="tabs" aria-label="Views"><TabsTrigger value="buy">Buy</TabsTrigger><TabsTrigger value="sell">Sell{{ toSell.length ? ` (${toSell.length})` : "" }}</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger></TabsList>
+          <TabsContent value="buy" class="scroll" tabindex="-1">
             <table class="grid" tabindex="0" aria-label="Flips. Use the up and down arrow keys to move." @keydown.down.self.prevent="moveRow(1)" @keydown.up.self.prevent="moveRow(-1)">
               <thead><tr>
                 <th class="tick"><span class="sr">Placed</span></th>
@@ -90,7 +97,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 <th scope="col" class="note"><span>Note</span></th>
               </tr></thead>
               <tbody v-for="group in groups" :key="group.id">
-                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}</span></th></tr>
+                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}{{ group.id === "buy" && keptSlots ? `.${keptSlots}` : "" }}</span></th></tr>
                 <template v-if="!folded.has(group.id)">
                   <tr v-for="flip in group.flips" :key="flip.id" class="row" :aria-selected="flip.id === current?.id" @click="pickedId = flip.id">
                     <td class="tick"><span :class="{ placed: placed.has(flip.id) }">✓</span></td>
@@ -107,14 +114,16 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 </template>
               </tbody>
             </table>
-            <p v-if="!shown.chosen.length" class="empty">No flips fit this trip. Try more coins or a longer time away.</p>
+            <p v-if="!shown.chosen.length" class="empty">{{ keptSlots ? `No flips fit beside what you still have to sell.${keptSlots}` : "No flips fit this trip. Try more coins or a longer time away." }}</p>
           </TabsContent>
+          <TabsContent value="sell" class="scroll" tabindex="-1"><SellList /></TabsContent>
           <TabsContent value="map" class="scroll pad"><FlipMap /></TabsContent>
         </TabsRoot>
       </SplitterPanel>
       <SplitterResizeHandle class="handle" aria-label="Resize panes" />
       <SplitterPanel :default-size="50" :min-size="20" class="lower">
-        <template v-if="current">
+        <template v-if="view === 'sell'"><SellPanel v-if="holding" /></template>
+        <template v-else-if="current">
           <header class="bar">
             <button type="button" class="link back" @click="pickedId = null">Back to list</button>
             <h1>{{ current.name }}</h1>
@@ -123,14 +132,14 @@ function note(flip: Flip): { text: string; warn?: boolean } {
             <p class="acts">
               <template v-if="position >= 0"><button type="button" class="press" :disabled="!position" @click="step(-1)">Previous</button><button type="button" class="press" :disabled="position === shown.chosen.length - 1" @click="step(1)">Next</button></template>
               <button v-if="(position >= 0 && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>
-              <template v-if="placed.has(current.id)"><button type="button" class="press" @click="undoPlaced(current.id)">Undo placed</button><button type="button" class="press" @click="collect(current.id)">Collected</button></template>
+              <template v-if="placed.has(current.id)"><button type="button" class="press" @click="undoPlaced(current.id)">Undo placed</button><button type="button" class="press" @click="collect(current.id, got)">{{ got ? `Collected ${whole(got)}` : "Got nothing" }}</button></template>
               <button v-else-if="position >= 0" type="button" class="press main" @click="place(current)">I placed this</button>
             </p>
           </header>
           <div class="detail">
             <section class="order">
               <div v-if="placed.has(current.id)" class="message" :class="{ warn: isOutbid(current) }">
-                <p><b>Placed at {{ price(current.buy) }}</b>, {{ clock(placed.get(current.id)!.placedAt) }}. Press Collected once you’ve claimed it in game.</p>
+                <p><b>Placed at {{ price(current.buy) }}</b>, {{ clock(placed.get(current.id)!.placedAt) }}. When you claim it in game, enter how many you got and press Collected.</p>
                 <template v-if="isOutbid(current)">
                   <p>You’ve been outbid. The top order is now {{ price(topBuy(current.id)) }}, so yours waits behind it.
                     <template v-if="topBuy(current.id) + 0.1 > limit(current)">Going higher isn’t worth it.</template></p>
@@ -147,13 +156,17 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                   <dd class="entry"><CopyValue :value="current.buy" label="price" /><NumberBox :key="current.id" :model-value="current.buy" label="Your price" :min="0.1" :max="1e10" :step="0.1" :decimals="1" @update:model-value="checkPrice(current, $event)" /></dd>
                   <dt>Don’t pay over<HelpTip topic="limit" /></dt><dd>{{ price(limit(current)) }}</dd>
                 </template>
-                <template v-else><dt>Buy at</dt><dd>{{ price(current.buy) }}</dd></template>
-                <dt>Units<HelpTip topic="units" /></dt><dd><CopyValue v-if="!placed.has(current.id)" :value="current.units" label="units" />{{ whole(current.units) }}</dd>
+                <template v-else-if="!placed.has(current.id)"><dt>Buy at</dt><dd>{{ price(current.buy) }}</dd></template>
+                <template v-if="!placed.has(current.id)"><dt>Units<HelpTip topic="units" /></dt><dd><CopyValue :value="current.units" label="units" />{{ whole(current.units) }}</dd></template>
+                <template v-else>
+                  <dt>Units you got</dt><dd class="entry"><span class="outof">of {{ whole(current.units) }}</span><NumberBox :key="current.id" v-model="got" label="Units you got" :min="0" :max="current.units" /></dd>
+                  <dd v-if="got < current.units" class="across quiet">Cancel the rest in game, so its slot and coins are free there too.</dd>
+                </template>
                 <dt>Total cost</dt><dd>{{ short(current.cost) }}</dd>
               </dl>
               <dl>
                 <dt>Likely to get<HelpTip topic="likely" /></dt>
-                <template v-if="current.likely !== null"><dd>about {{ about(current.likely) }} ({{ wholePercent(current.bought) }})</dd><dd class="across"><FillChances :flip="current" /></dd></template>
+                <template v-if="current.likely !== null"><dd>about {{ about(current.likely) }} ({{ wholePercent(current.bought) }})</dd><dd class="across"><FillChances :chances="current" /></dd></template>
                 <template v-else><dd>No estimate</dd><dd class="across quiet">Estimates start at {{ price(current.listed) }}, first in line. A lower price waits behind other orders and usually gets less.</dd></template>
               </dl>
               <dl>
@@ -170,7 +183,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
               <p v-if="current.fall" class="quiet">About one time in ten, this sell price fell {{ percent(-current.fall) }} or more within {{ dropHours(current.hours) }} hours.</p>
             </section>
             <section class="history"><header><h2>Is this margin normal?<HelpTip topic="normal" /></h2><RangeToggle /></header><TrendChart :flip="current" :price-height="115" :margin-height="58" /></section>
-            <section class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :flip="current" /></section>
+            <section class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="current.id" :buying="[current.buy, current.units]" :selling="current.exit === 'offer' ? [current.sell, current.units] : null" /></section>
           </div>
         </template>
       </SplitterPanel>
@@ -178,9 +191,10 @@ function note(flip: Flip): { text: string; warn?: boolean } {
 
     <footer class="status">
       <span>{{ placed.size }} of {{ shown.chosen.length }} placed<b v-if="outbidCount" class="warn">, {{ outbidCount }} outbid</b><template v-if="unestimated">, {{ unestimated }} not in the expected profit</template><HelpTip topic="placed" />
-        <button v-if="cleared || placed.size || skipped.size" type="button" class="link" @click="cleared ? undoNewTrip() : startNewTrip()">{{ cleared ? "Undo new trip" : "Start new trip" }}</button></span>
+        <button v-if="cleared || placed.size || skipped.size || tripSales.length" type="button" class="link" @click="cleared ? undoNewTrip() : startNewTrip()">{{ cleared ? "Undo new trip" : "Start new trip" }}</button></span>
+      <span v-if="toSell.length || tripSales.length">{{ toSell.length }} to sell<b v-if="undercutCount" class="warn">, {{ undercutCount }} undercut</b><template v-if="tripSales.length">, made {{ gain(made) }}</template></span>
       <span v-if="saveFailed" class="warn unsaved">Not saved. This browser blocks storage, so a reload loses your orders.</span>
-      <span>{{ short(shown.cost) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
+      <span>{{ short(used) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
       <span class="wide">NPC limit {{ short(shown.npcSales) }} of {{ short(NPC_LIMIT) }}<HelpTip topic="npcLimit" /></span>
       <span class="wide">Expected profit assumes prices hold, so plan on less</span>
     </footer>
@@ -297,6 +311,7 @@ body { background: var(--chrome); }
   .order .entry .number-box { margin-right: -5px; line-height: 1.45; }
   .order .entry input { order: 1; width: 8em; font-weight: 600; }
   .order .entry .number-box button { border-right: 1px solid var(--line); border-left: 0; }
+  .order .outof { margin-right: 10px; color: var(--soft); }
   .order .copy { min-width: 42px; margin-right: 10px; white-space: nowrap; color: var(--accent); font-size: 12px; text-align: right; text-decoration: underline; text-underline-offset: 2px; }
   .message { margin-bottom: 8px; padding: 7px 10px; border-radius: 3px; background: var(--note-fill); }
   .message.warn { background: var(--warn-fill); color: var(--warn); }

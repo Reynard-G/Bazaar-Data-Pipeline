@@ -1,0 +1,20 @@
+import { beforeEach, vi } from "vitest";
+
+export const SAVE = "bazaar-flip-planner", store = new Map<string, string>();
+beforeEach(() => {
+  store.clear();
+  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
+});
+
+/** Opens the page afresh, as a reload would. */
+export async function open() {
+  vi.resetModules();
+  const planner = await import("./usePlanner");
+  return { ...planner, ...planner.usePlanner() };
+}
+export type Page = Awaited<ReturnType<typeof open>>;
+export const changeSave = (change: (saved: any) => void) => {
+  const saved = JSON.parse(store.get(SAVE)!);
+  change(saved);
+  store.set(SAVE, JSON.stringify(saved));
+};

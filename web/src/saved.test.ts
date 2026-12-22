@@ -1,25 +1,8 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 import { nextTick } from "vue";
+import { changeSave, open, SAVE, store, type Page } from "./testPage";
 
-const KEY = "bazaar-flip-planner", store = new Map<string, string>();
-beforeEach(() => {
-  store.clear();
-  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
-});
-
-/** Opens the page afresh, as a reload would. */
-async function open() {
-  vi.resetModules();
-  const planner = await import("./usePlanner");
-  return { ...planner, ...planner.usePlanner() };
-}
-type Page = Awaited<ReturnType<typeof open>>;
 const picks = (page: Page) => page.shown.value.chosen.map((flip) => [flip.id, flip.units, flip.buy]);
-const changeSave = (change: (saved: any) => void) => {
-  const saved = JSON.parse(store.get(KEY)!);
-  change(saved);
-  store.set(KEY, JSON.stringify(saved));
-};
 async function placeThree() {
   const page = await open();
   for (let order = 0; order < 3; order++) page.place(page.current.value!);
@@ -61,7 +44,7 @@ test("orders over seven days old are gone after a reload", async () => {
 });
 
 test.each(["not json", "null", '{"version":0,"trip":{"coins":5}}'])("an unusable save starts fresh: %s", async (text) => {
-  store.set(KEY, text);
+  store.set(SAVE, text);
   const page = await open();
   expect([page.placed.size, page.trip.coins]).toEqual([0, 1000]);
 });
@@ -75,19 +58,6 @@ test("the page says when it can't save", async () => {
   page.place(page.current.value!);
   await nextTick();
   expect(page.saveFailed.value).toBe(true);
-});
-
-test("collecting an order frees its slot and moves to the next placed one", async () => {
-  const page = await placeThree(), [first, second, third] = [...page.placed.keys()];
-  page.trip.slots = 3;
-  expect(page.shown.value.chosen.map((flip) => flip.id).sort()).toEqual([first, second, third].sort());
-  page.collect(first!);
-  expect([...page.placed.keys()]).toEqual([second, third]);
-  expect(page.pickedId.value).toBe(second);
-  expect(page.shown.value.chosen).toHaveLength(3);
-  page.collect(second!);
-  page.collect(third!);
-  expect(page.pickedId.value).toBeNull();
 });
 
 test("a new trip clears orders and skips, keeps the settings, and can be undone", async () => {

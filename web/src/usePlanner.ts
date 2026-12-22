@@ -1,7 +1,7 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
-import { atPrice, findItems, highestBuy, makePlan, movedMarket, withTotals, type Approach, type Flip, type Group, type Market, type PlacedOrder, type Trip } from "./planner";
+import { atPrice, findItems, firstOffer, highestBuy, lowestOffer, makePlan, movedMarket, NPC_LIMIT, npcPrice, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
 import moves from "./preview-moves.json";
 
 export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "NPC only", profit: "Highest profit" };
@@ -13,7 +13,7 @@ export const GROUPS: Record<Group, { title: string; text: string }> = {
 export type SortKey = "name" | "buy" | "sell" | "units" | "likely" | "cost" | "margin" | "expected";
 
 // Prices. The page holds the market it loaded until the player asks for a newer one.
-const loaded = { ...frozen, fills } as unknown as Market, newer = movedMarket(loaded, moves, 20), MINUTE = 6e4;
+const loaded = { ...frozen, fills } as unknown as Market, newer = movedMarket(loaded, moves, 20), MINUTE = 6e4, DAY = 864e5;
 export const market = shallowRef<Market>(loaded);
 const previous = shallowRef<Market | null>(null);
 /** Preview only: which moment of a session to show. Live data replaces this with a clock and a connection state. */
@@ -22,6 +22,7 @@ const time = computed(() => (moment.value === "loaded" ? loaded.taken : newer.ta
 const priceAge = computed(() => time.value - market.value.taken);
 // After 5 minutes, 27% of top buy orders had been outbid, on average over 2026-12-01 to 14.
 const pricesAreOld = computed(() => priceAge.value >= 5 * MINUTE);
+const age = computed(() => (priceAge.value < MINUTE ? "just now" : `${Math.round(priceAge.value / MINUTE)} min ago`));
 const canUpdate = computed(() => moment.value === "later" && market.value !== newer);
 function updatePrices() {
   previous.value = market.value;
@@ -36,28 +37,51 @@ watch(moment, () => {
 export const trip = reactive<Trip>({ coins: 1000, slots: 21, hours: 10 });
 export const usualOnly = ref(false);
 export const pickedId = ref<string | null>(null);
+export const view = ref<"buy" | "sell" | "map">("buy");
+/** The item picked in the Sell list. */
+export const pickedKey = ref<string | null>(null);
 export const range = ref(30);
 export const sortKey = ref<SortKey | null>(null);
 const placed = reactive(new Map<string, PlacedOrder>());
 const skipped = reactive(new Set<string>());
 const checkedPrices = reactive(new Map<string, number>());
 const ownChoice = ref<Approach | null>(null);
+const holdings = reactive(new Map<string, Holding>());
+const sales = shallowRef<Sale[]>([]);
 
 // Placed orders the plan works around. Placing one must not reshuffle the rest, so this only catches up when something else remakes the plan.
 const pinned = shallowRef(new Map<string, PlacedOrder>());
-const remakePlan = () => (pinned.value = new Map(placed));
+const held = shallowRef<Held>({ slots: 0, coins: 0, npcSales: 0 });
+function remakePlan() {
+  pinned.value = new Map(placed);
+  held.value = whatIsHeld();
+}
 watch([market, trip, skipped, usualOnly, ownChoice], remakePlan, { deep: true, flush: "sync" });
 
-const made = computed(() => {
+// The NPC limit starts over at midnight UTC.
+const isToday = (at: number) => Math.floor(at / DAY) === Math.floor(time.value / DAY);
+const npcReset = computed(() => (Math.floor(time.value / DAY) + 1) * DAY);
+const npcSalesToday = () => sales.value.reduce((total, sale) => total + (sale.way === "npc" && isToday(sale.soldAt) ? sale.units * sale.each : 0), 0);
+function whatIsHeld(): Held {
+  const unsold = [...holdings.values()], total = (value: (holding: Holding) => number) => unsold.reduce((sum, holding) => sum + value(holding), 0);
+  return {
+    slots: unsold.filter((holding) => holding.way === "offer").length,
+    coins: total((holding) => holding.units * holding.order.buy),
+    // The plan's own NPC sales happen when the player is back, which may be a new day.
+    npcSales: isToday(time.value + trip.hours * 36e5) ? npcSalesToday() + total((holding) => (holding.way === "npc" ? holding.units * (npcPrice(market.value, holding.order) ?? 0) : 0)) : 0,
+  };
+}
+
+const madePlans = computed(() => {
   const items = findItems(market.value, trip);
-  return (Object.keys(APPROACHES) as Approach[]).map((approach) => makePlan(approach, items, trip, { skipped, placed: pinned.value, usualOnly: usualOnly.value }));
+  return (Object.keys(APPROACHES) as Approach[]).map((approach) => makePlan(approach, items, trip, { skipped, placed: pinned.value, usualOnly: usualOnly.value, held: held.value }));
 });
 // A price typed from the game changes that order only, for the same reason.
 const plans = computed(() =>
-  made.value.map((plan) => withTotals({ ...plan, chosen: plan.chosen.map((flip) => placed.get(flip.id) ?? (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip)) })),
+  madePlans.value.map((plan) => withTotals({ ...plan, chosen: plan.chosen.map((flip) => placed.get(flip.id) ?? (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip)) })),
 );
 // Judged on the plans as made, so typing or placing a price can't switch the approach on screen.
-const best = computed(() => plans.value[made.value.indexOf(made.value.reduce((a, b) => (b.low > a.low ? b : a)))]!);
+const best = computed(() => plans.value[madePlans.value.indexOf(madePlans.value.reduce((a, b) => (b.low > a.low ? b : a)))]!);
 const shown = computed(() => plans.value.find((plan) => plan.approach === ownChoice.value) ?? best.value);
 const approach = computed<Approach>({ get: () => shown.value.approach, set: (value) => (ownChoice.value = value) });
 const flips = computed(() => [...shown.value.chosen, ...shown.value.rest]);
@@ -100,15 +124,88 @@ function place(flip: Flip) {
   cleared.value = null;
   pickedId.value = following ?? flip.id;
 }
-/** The player has claimed this order in game, so its slot and coins are free again. */
-function collect(id: string) {
-  const list = shown.value.chosen.filter((flip) => placed.has(flip.id)).map((flip) => flip.id), at = list.indexOf(id);
+/** The player has claimed this order in game. What they got moves to the Sell list, and the rest frees its coins. */
+function collect(id: string, units = placed.get(id)!.units) {
+  const list = shown.value.chosen.filter((flip) => placed.has(flip.id)).map((flip) => flip.id), at = list.indexOf(id), order = placed.get(id)!;
   placed.delete(id);
+  if (units > 0) {
+    const used = new Set([...holdings.keys(), ...sales.value.map((sale) => sale.holding.key)]);
+    let lot = 1;
+    while (used.has(`${id}/${lot}`)) lot++;
+    holdings.set(`${id}/${lot}`, { key: `${id}/${lot}`, order, units, way: order.exit, asking: null, listedAt: null });
+  }
+  cleared.value = null;
   remakePlan();
   pickedId.value = list[at + 1] ?? list[at - 1] ?? null;
+  if (pickedId.value || !holdings.size) return;
+  pickedKey.value = null;
+  view.value = "sell";
 }
+
+// Selling. Items still to list come first, then the offers waiting for buyers.
+const ready = computed(() => [...holdings.values()].filter((holding) => holding.listedAt === null));
+const listed = computed(() => [...holdings.values()].filter((holding) => holding.listedAt !== null));
+const toSell = computed(() => [...ready.value, ...listed.value]);
+const pickedHolding = computed(() => holdings.get(pickedKey.value ?? "") ?? null);
+const holding = computed(() => pickedHolding.value ?? toSell.value[0] ?? null);
+const routesOf = (from: Holding) => waysToSell(market.value, from, trip.hours, NPC_LIMIT - npcSalesToday());
+const routes = computed(() => (holding.value ? routesOf(holding.value) : []));
+const routeOf = (from: Holding) => routesOf(from).find((route) => route.way === from.way) ?? null;
+const isUndercut = ({ order, asking, listedAt }: Holding) => listedAt !== null && (lowestOffer(market.value, order.id) ?? Infinity) < asking!;
+const undercutCount = computed(() => listed.value.filter(isUndercut).length);
+const lowest = (from: Holding) => lowestOffer(market.value, from.order.id);
+const nextOffer = (from: Holding) => firstOffer(market.value, from.order.id);
+const change = (key: string, changes: Partial<Holding>) => holdings.set(key, { ...holdings.get(key)!, ...changes });
+const nextToSell = (key: string, list: Holding[]) => {
+  const at = list.findIndex((other) => other.key === key);
+  return (list[at + 1] ?? list[at - 1])?.key;
+};
+function stepToSell(by: number) {
+  pickedKey.value = toSell.value[toSell.value.findIndex((other) => other.key === holding.value?.key) + by]?.key ?? pickedKey.value;
+}
+function chooseWay(key: string, way: Way) {
+  change(key, { way, asking: null });
+  remakePlan();
+}
+/** The player's sell offer is up in game at this price. */
+function list(key: string, price: number) {
+  const from = holdings.get(key)!, isNew = from.listedAt === null, next = nextToSell(key, ready.value);
+  change(key, { asking: Math.round(price * 10) / 10, listedAt: time.value, startedLowest: price < (lowest(from) ?? Infinity) });
+  cleared.value = null;
+  pickedKey.value = (isNew && next) || key;
+}
+const unlist = (key: string) => change(key, { asking: null, listedAt: null });
+function sell(key: string, units = holdings.get(key)!.units) {
+  const from = holdings.get(key)!, route = routeOf({ ...from, units })!, next = nextToSell(key, toSell.value);
+  sales.value = [{ holding: from, units: route.units, way: route.way, price: route.price, each: route.each, soldAt: time.value }, ...sales.value];
+  if (route.units < from.units) change(key, { units: from.units - route.units });
+  else {
+    holdings.delete(key);
+    pickedKey.value = pickedKey.value && (next ?? null);
+  }
+  cleared.value = null;
+  remakePlan();
+}
+function undoSale(sale: Sale) {
+  const { key } = sale.holding;
+  sales.value = sales.value.filter((other) => other !== sale);
+  holdings.set(key, { ...sale.holding, units: (holdings.get(key)?.units ?? 0) + sale.units });
+  remakePlan();
+}
+const canUndoCollected = ({ key, order }: Holding) => !placed.has(order.id) && !sales.value.some((sale) => sale.holding.key === key);
+function undoCollected(key: string) {
+  const { order } = holdings.get(key)!;
+  pickedKey.value = null;
+  holdings.delete(key);
+  placed.set(order.id, order);
+  remakePlan();
+}
+const profitOf = (sale: Sale) => sale.units * (sale.each - sale.holding.order.buy);
+const tripSales = computed(() => sales.value.filter((sale) => !sale.earlier));
+const made = computed(() => tripSales.value.reduce((total, sale) => total + profitOf(sale), 0));
+
 /** What the last "Start new trip" removed, so it can be undone. */
-const cleared = shallowRef<{ placed: [string, PlacedOrder][]; skipped: string[] } | null>(null);
+const cleared = shallowRef<{ placed: [string, PlacedOrder][]; skipped: string[]; sales: Sale[] } | null>(null);
 function setOrders(orders: Iterable<[string, PlacedOrder]>, skips: Iterable<string>) {
   placed.clear();
   skipped.clear();
@@ -118,11 +215,13 @@ function setOrders(orders: Iterable<[string, PlacedOrder]>, skips: Iterable<stri
   remakePlan();
 }
 function startNewTrip() {
-  cleared.value = { placed: [...placed], skipped: [...skipped] };
+  cleared.value = { placed: [...placed], skipped: [...skipped], sales: sales.value };
+  sales.value = sales.value.map((sale) => ({ ...sale, earlier: true }));
   setOrders([], []);
   pickedId.value = null;
 }
 function undoNewTrip() {
+  sales.value = cleared.value!.sales;
   setOrders(cleared.value!.placed, cleared.value!.skipped);
   cleared.value = null;
 }
@@ -143,7 +242,7 @@ function toggleSkipped(id: string) {
 const outbidCount = computed(() => [...placed.values()].filter(isOutbid).length);
 
 // Orders and settings stay in this browser, so a reload doesn't lose them.
-const SAVE_KEY = "bazaar-flip-planner", ORDER_LIFE = 7 * 864e5;
+const SAVE_KEY = "bazaar-flip-planner", WEEK = 7 * DAY;
 /** Raise this when the shape below changes. Older saves are then ignored. */
 const SAVE_VERSION = 1;
 interface Saved {
@@ -156,6 +255,9 @@ interface Saved {
   placed: PlacedOrder[];
   pinned: PlacedOrder[];
   checkedPrices: [string, number][];
+  /** Missing from saves made before the page tracked selling. */
+  holdings?: Holding[];
+  sales?: Sale[];
 }
 const saveFailed = ref(false);
 let lastSave: string | null = null;
@@ -163,6 +265,7 @@ function snapshot() {
   const saved: Saved = {
     version: SAVE_VERSION, taken: market.value.taken, trip, usualOnly: usualOnly.value, approach: ownChoice.value,
     skipped: [...skipped], placed: [...placed.values()], pinned: [...pinned.value.values()], checkedPrices: [...checkedPrices],
+    holdings: [...holdings.values()], sales: sales.value,
   };
   return JSON.stringify(saved);
 }
@@ -186,10 +289,13 @@ function restore() {
   }
   if (saved?.version !== SAVE_VERSION) return;
   // Buy orders expire in game after seven days.
-  const open = (orders: PlacedOrder[]) => orders.filter((order) => time.value - order.placedAt < ORDER_LIFE).map((order): [string, PlacedOrder] => [order.id, order]);
+  const open = (orders: PlacedOrder[]) => orders.filter((order) => time.value - order.placedAt < WEEK).map((order): [string, PlacedOrder] => [order.id, order]);
   Object.assign(trip, saved.trip);
   usualOnly.value = saved.usualOnly;
   ownChoice.value = saved.approach;
+  holdings.clear();
+  for (const unsold of saved.holdings ?? []) holdings.set(unsold.key, unsold);
+  sales.value = (saved.sales ?? []).filter((sale) => time.value - sale.soldAt < WEEK);
   setOrders(open(saved.placed), saved.skipped);
   // The same prices bring back the same plan. Newer ones remake it around the placed orders.
   if (saved.taken !== market.value.taken) return;
@@ -197,7 +303,7 @@ function restore() {
   for (const [id, buy] of saved.checkedPrices) checkedPrices.set(id, buy);
 }
 restore();
-watch([market, trip, usualOnly, ownChoice, skipped, placed, pinned, checkedPrices], save, { deep: true });
+watch([market, trip, usualOnly, ownChoice, skipped, placed, pinned, checkedPrices, holdings, sales], save, { deep: true });
 // Follow changes made in another tab, or the two would overwrite each other's orders.
 if (typeof window !== "undefined")
   addEventListener("storage", (event) => {
@@ -207,15 +313,18 @@ if (typeof window !== "undefined")
   });
 
 export const usePlanner = () => ({
-  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, priceAge, pricesAreOld, canUpdate,
+  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed,
+  holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,
+  pick: (key: string) => (pickedKey.value = key),
+  askPrice: (key: string, asking: number) => change(key, { asking: Math.round(asking * 10) / 10 }),
 });
 
 /** On narrow screens a picked item replaces the list, so remember where the list was. */
 export function useNarrowDetail(query: string) {
   let listTop = 0;
-  watch(pickedId, async (now, before) => {
+  watch(() => (view.value === "sell" ? pickedKey.value : pickedId.value), async (now, before) => {
     if (!matchMedia(query).matches) return;
     if (now && !before) listTop = scrollY;
     await nextTick();

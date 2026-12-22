@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
-import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, type Approach, type Market } from "./planner";
+import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
 import moves from "./preview-moves.json";
 
 const market = { ...frozen, fills } as unknown as Market;
@@ -216,4 +216,51 @@ test("a placed order keeps its price, units and room when prices and settings ch
       expect(plan.cost).toBeLessThanOrEqual(next.coins * 1e6);
       expect(plan.npcSales).toBeLessThanOrEqual(NPC_LIMIT);
     }
+});
+
+const holdingOf = (flip: Flip, change: Partial<Holding> = {}): Holding => ({ key: "one", order: { ...flip, placedAt: market.taken }, units: flip.units, way: flip.exit, asking: null, listedAt: null, ...change });
+const krakenOrder = () => makePlan("steady", findItems(market, trips[0]!), trips[0]!).chosen.find((flip) => flip.name === "Shard Kraken")!;
+const route = (holding: Holding, way: Way, npcLeft = 500e6) => waysToSell(market, holding, 10, npcLeft).find((other) => other.way === way);
+
+test("a new sell offer starts 0.1 under the lowest one and is taxed", () => {
+  const order = krakenOrder(), offer = route(holdingOf(order), "offer")!, lowest = market.book[order.id]![1][0]![0];
+  expect(offer.price).toBeCloseTo(lowest - 0.1, 5);
+  expect(offer.each).toBeCloseTo((lowest - 0.1) * 0.98875, 5);
+  expect(offer.profit).toBeCloseTo(order.units * (offer.each - order.buy), 3);
+  // Some don't sell, so the average is lower than a full sale.
+  expect(offer.expected!).toBeLessThan(offer.profit);
+});
+
+test("a sell offer has an estimate if it started as the lowest, even after others undercut it", () => {
+  const order = krakenOrder(), lowest = market.book[order.id]![1][0]![0];
+  expect(route(holdingOf(order, { asking: lowest }), "offer")!.expected).toBeNull();
+  // The replayed offers were never moved, so being undercut later is part of the average.
+  expect(route(holdingOf(order, { asking: lowest + 5, listedAt: market.taken, startedLowest: true }), "offer")!.expected).not.toBeNull();
+  expect(route(holdingOf(order, { asking: lowest + 5, listedAt: market.taken, startedLowest: false }), "offer")!.expected).toBeNull();
+});
+
+test("selling now works down the buy orders and stops where they end", () => {
+  const order = krakenOrder(), book: Market = { ...market, book: { ...market.book, [order.id]: [[[100, 10], [90, 10]], []] } };
+  const now = (units: number) => waysToSell(book, holdingOf(order, { units }), 10, 500e6).find((other) => other.way === "now")!;
+  expect(now(15).each).toBeCloseTo(((10 * 100 + 5 * 90) / 15) * 0.98875, 5);
+  expect(now(50).units).toBe(20);
+  // Nobody is selling, so there is no price to undercut.
+  expect(waysToSell(book, holdingOf(order), 10, 500e6).map((other) => other.way)).toEqual(["now"]);
+});
+
+test("an NPC takes no tax and no more than today's limit allows", () => {
+  const order = makePlan("npc", findItems(market, trips[0]!), trips[0]!).chosen[0]!, npc = route(holdingOf(order), "npc")!;
+  expect(npc.each).toBe(order.sell);
+  expect(npc.expected).toBeCloseTo(order.units * (order.sell - order.buy), 3);
+  expect(route(holdingOf(order), "npc", order.sell * 3.5)!.units).toBe(3);
+  expect(route(holdingOf(krakenOrder()), "npc")).toBeUndefined();
+});
+
+test("a plan leaves room for unsold items", () => {
+  const trip = trips[0]!, items = findItems(market, trip), held = { slots: 5, coins: 400e6, npcSales: 450e6 };
+  const plan = makePlan("steady", items, trip, { held });
+  expect(plan.chosen.length).toBeLessThanOrEqual(trip.slots - 5);
+  expect(plan.cost).toBeLessThanOrEqual(600e6);
+  expect(plan.npcSales).toBeLessThanOrEqual(500e6);
+  expect(plan.npcSales).toBeGreaterThanOrEqual(450e6);
 });
