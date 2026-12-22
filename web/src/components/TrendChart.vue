@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { ticks, useWidth } from "../chart";
-import { dailyMargins, days, monthDay, percent, price, quantile, type Day, type Flip } from "../planner";
+import { days, isUnusuallyHigh, monthDay, percent, price, quantile, usualMargin, type Day, type Flip } from "../planner";
 import { market, range } from "../usePlanner";
 
 // Prices sit above daily margins on one time axis, so a single crosshair reads both.
@@ -15,9 +15,9 @@ const points = computed(() => days(market.value, props.flip, range.value));
 const reading = computed(() => points.value[cursor.value ?? points.value.length - 1]!);
 const verdict = computed(() => {
   const { id, exit, sell, margin } = props.flip;
-  const usual = quantile(dailyMargins(market.value, id, exit, sell).slice(-30).filter((value) => value !== null), 0.5), now = percent(margin);
+  const usual = usualMargin(market.value, id, exit, sell), now = percent(margin);
   if (usual <= 0) return `No. It’s ${now} now, but on a typical day last month this flip lost money.`;
-  if (margin > usual * 1.5) return `It’s higher than usual: ${now} now against ${percent(usual)} on a typical day last month. It may not last.`;
+  if (isUnusuallyHigh(margin, usual)) return `It’s higher than usual: ${now} now against ${percent(usual)} on a typical day last month. It may not last.`;
   if (margin < usual * 0.67) return `It’s lower than usual: ${now} now against ${percent(usual)} on a typical day last month.`;
   return `Yes. It’s ${now} now, and ${percent(usual)} on a typical day last month.`;
 });

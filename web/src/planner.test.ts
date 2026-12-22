@@ -16,7 +16,7 @@ const trips = [
 ];
 
 /** A market of made-up items bought at 100, so results can be checked by hand. Each trades 1,000 an hour. */
-interface Example { exit?: "npc" | "offer"; sell: number; bought?: number; sold?: number; past?: number }
+interface Example { exit?: "npc" | "offer"; sell: number; bought?: number; sold?: number; past?: number; pastSell?: number }
 function exampleMarket(items: Record<string, Example>): Market {
   const dates = Array.from({ length: 70 }, (_, day) => new Date(Date.UTC(2026, 9, 1 + day)).toISOString().slice(0, 10));
   const always = (share: number) => ({ nothing: [0.1, 0.1], everything: [0.6, 0.6], share: [share, share] });
@@ -28,7 +28,7 @@ function exampleMarket(items: Record<string, Example>): Market {
       return { id, name: id, buy: 100, sells: 1000, buys: 1000, cap: 71680, exit, sell, net, margin: net / 100 - 1 };
     }),
     history: each(({ past = 100 }) => dates.map(() => past)),
-    asks: each(({ sell }) => dates.map(() => sell)),
+    asks: each(({ sell, pastSell = sell }) => dates.map(() => pastSell)),
     book: each(({ sell }) => [[[99.9, 500]], [[sell + 0.1, 500]]]),
     fills: { hours: [0.5, 48], averages: { buy: always(0.7), sell: always(0.6), npc: always(0.8) }, items: each(({ bought = 0.8, sold = 0.5 }) => ({ buy: always(bought), sell: always(sold), npc: always(bought) })) },
   };
@@ -126,6 +126,32 @@ test("a recent rise rules out a sell offer, but not a fall or an NPC sale", () =
   expect(find("profit", example, small, "rose")).toMatchObject({ group: "avoid", why: "Up 43% in two weeks" });
   expect(find("profit", example, small, "fell").group).toBe("buy");
   expect(find("profit", example, small, "npc").group).toBe("buy");
+});
+
+test("usual margins only leaves out sell offers well above their typical margin", () => {
+  // Bought at 100: 120 is 18.7% after tax, 115 is 13.7% and 108 is 6.8%.
+  const example = exampleMarket({ usual: { sell: 120 }, bitHigh: { sell: 120, pastSell: 115 }, spike: { sell: 120, pastSell: 108 }, npcSpike: { exit: "npc", sell: 120, past: 118 } });
+  const groups = (usualOnly: boolean) => {
+    const { chosen, rest } = makePlan("profit", findItems(example, small), small, { usualOnly });
+    return Object.fromEntries([...chosen, ...rest].map((flip) => [flip.id, flip.group === "buy" ? "buy" : flip.why]));
+  };
+  expect(groups(false)).toEqual({ usual: "buy", bitHigh: "buy", spike: "buy", npcSpike: "buy" });
+  expect(groups(true)).toEqual({ usual: "buy", bitHigh: "buy", spike: "Unusually high margin", npcSpike: "buy" });
+});
+
+test("usual margins only falls back to an item's NPC sale", () => {
+  const example = exampleMarket({ spike: { sell: 120, pastSell: 108 } });
+  example.flips.push({ ...example.flips[0]!, exit: "npc", sell: 105, net: 105, margin: 0.05 });
+  const exit = (usualOnly: boolean) => makePlan("profit", findItems(example, small), small, { usualOnly }).chosen.map((flip) => flip.exit);
+  expect([exit(false), exit(true)]).toEqual([["offer"], ["npc"]]);
+});
+
+test("totals with usual margins only", () => {
+  const totals = approaches.map((approach) => {
+    const plan = makePlan(approach, findItems(market, trips[0]!), trips[0]!, { usualOnly: true });
+    return [plan.chosen.length, Math.round(plan.expected / 1e5) / 10];
+  });
+  expect(totals).toEqual([[17, 39.1], [12, 28.8], [21, 54.2]]);
 });
 
 test("Chimera I is held back by its margin, not its one-month fall", () => {

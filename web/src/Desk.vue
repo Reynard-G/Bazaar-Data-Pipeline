@@ -12,11 +12,12 @@ import RangeToggle from "./components/RangeToggle.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
 import { about, clock, dropHours, gain, moved, NPC_LIMIT, percent, price, short, whole, wholePercent, type Flip, type Group } from "./planner";
-import { APPROACHES, market, pickedId, sortKey, trip, useNarrowDetail, usePlanner, type SortKey } from "./usePlanner";
+import { APPROACHES, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, type SortKey } from "./usePlanner";
 
 const {
   plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, priceAge, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
+  collect, cleared, startNewTrip, undoNewTrip, saveFailed,
 } = usePlanner();
 useNarrowDetail("(max-width: 900px)");
 
@@ -65,6 +66,10 @@ function note(flip: Flip): { text: string; warn?: boolean } {
           <RadioGroupItem v-for="plan in plans" :key="plan.approach" :value="plan.approach"><b>{{ APPROACHES[plan.approach] }}{{ plan === best ? " (recommended)" : "" }}</b> <span>{{ gain(plan.expected) }}</span></RadioGroupItem>
         </RadioGroupRoot>
       </div>
+      <div class="filter">
+        <span class="label">Margins<HelpTip topic="usualOnly" /></span>
+        <label><input v-model="usualOnly" type="checkbox" />Usual margins only</label>
+      </div>
       <div class="freshness" :class="{ old: pricesAreOld }" aria-live="polite">
         <span class="label">Prices<HelpTip topic="prices" /></span>
         <p>{{ clock(market.taken) }}, {{ age }} <button v-if="canUpdate" type="button" class="press main" @click="updatePrices">Update prices</button><b v-else-if="pricesAreOld">No newer prices</b></p>
@@ -88,7 +93,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}</span></th></tr>
                 <template v-if="!folded.has(group.id)">
                   <tr v-for="flip in group.flips" :key="flip.id" class="row" :aria-selected="flip.id === current?.id" @click="pickedId = flip.id">
-                    <td class="tick">{{ placed.has(flip.id) ? "✓" : "" }}</td>
+                    <td class="tick"><span :class="{ placed: placed.has(flip.id) }">✓</span></td>
                     <td class="name"><i class="key" :class="flip.exit" />{{ flip.name }}<small v-if="note(flip).text" :class="{ warn: note(flip).warn }">{{ note(flip).text }}</small></td>
                     <td class="units">{{ whole(flip.units) }}</td>
                     <td class="likely">{{ about(flip.likely) }}</td>
@@ -118,14 +123,14 @@ function note(flip: Flip): { text: string; warn?: boolean } {
             <p class="acts">
               <template v-if="position >= 0"><button type="button" class="press" :disabled="!position" @click="step(-1)">Previous</button><button type="button" class="press" :disabled="position === shown.chosen.length - 1" @click="step(1)">Next</button></template>
               <button v-if="(position >= 0 && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>
-              <button v-if="placed.has(current.id)" type="button" class="press" @click="undoPlaced(current.id)">Undo placed</button>
+              <template v-if="placed.has(current.id)"><button type="button" class="press" @click="undoPlaced(current.id)">Undo placed</button><button type="button" class="press" @click="collect(current.id)">Collected</button></template>
               <button v-else-if="position >= 0" type="button" class="press main" @click="place(current)">I placed this</button>
             </p>
           </header>
           <div class="detail">
             <section class="order">
               <div v-if="placed.has(current.id)" class="message" :class="{ warn: isOutbid(current) }">
-                <p><b>Placed at {{ price(current.buy) }}</b>, {{ clock(placed.get(current.id)!.placedAt) }}. This page keeps that price when the market moves.</p>
+                <p><b>Placed at {{ price(current.buy) }}</b>, {{ clock(placed.get(current.id)!.placedAt) }}. Press Collected once you’ve claimed it in game.</p>
                 <template v-if="isOutbid(current)">
                   <p>You’ve been outbid. The top order is now {{ price(topBuy(current.id)) }}, so yours waits behind it.
                     <template v-if="topBuy(current.id) + 0.1 > limit(current)">Going higher isn’t worth it.</template></p>
@@ -172,7 +177,9 @@ function note(flip: Flip): { text: string; warn?: boolean } {
     </SplitterGroup>
 
     <footer class="status">
-      <span>{{ placed.size }} of {{ shown.chosen.length }} placed<b v-if="outbidCount" class="warn">, {{ outbidCount }} outbid</b><template v-if="unestimated">, {{ unestimated }} not in the expected profit</template></span>
+      <span>{{ placed.size }} of {{ shown.chosen.length }} placed<b v-if="outbidCount" class="warn">, {{ outbidCount }} outbid</b><template v-if="unestimated">, {{ unestimated }} not in the expected profit</template><HelpTip topic="placed" />
+        <button v-if="cleared || placed.size || skipped.size" type="button" class="link" @click="cleared ? undoNewTrip() : startNewTrip()">{{ cleared ? "Undo new trip" : "Start new trip" }}</button></span>
+      <span v-if="saveFailed" class="warn unsaved">Not saved. This browser blocks storage, so a reload loses your orders.</span>
       <span>{{ short(shown.cost) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
       <span class="wide">NPC limit {{ short(shown.npcSales) }} of {{ short(NPC_LIMIT) }}<HelpTip topic="npcLimit" /></span>
       <span class="wide">Expected profit assumes prices hold, so plan on less</span>
@@ -208,7 +215,9 @@ body { background: var(--chrome); }
   .number-box button { width: 23px; border-left: 1px solid var(--line); color: var(--soft); text-align: center; }
   .number-box button:hover { background: var(--hover); color: var(--ink); }
 
-  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 6px 14px 10px; border-bottom: 1px solid var(--edge); background: var(--chrome); }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 5px 14px 7px; border-bottom: 1px solid var(--edge); background: var(--chrome); }
+  /* Keeps the help icons 12px clear of the controls below them. */
+  .toolbar .label { align-items: flex-start; height: 20px; }
   .few input { width: 3em !important; }
   .modes { display: flex; }
   .modes button { padding: 4px 12px; border: 1px solid var(--edge); margin-left: -1px; background: var(--control); }
@@ -219,6 +228,8 @@ body { background: var(--chrome); }
   .modes b { font-weight: 600; }
   .modes span { margin-left: 5px; color: var(--soft); }
   .modes [data-state=checked] span { color: inherit; }
+  .filter label { display: flex; gap: 6px; align-items: center; min-height: 29px; cursor: pointer; }
+  .filter input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
   .freshness { margin-left: auto; }
   .freshness p { display: flex; gap: 10px; align-items: center; min-height: 29px; }
   .freshness.old { color: var(--warn); }
@@ -242,6 +253,7 @@ body { background: var(--chrome); }
   .grid :is(th, td):is(.name, .to, .trail, .note) { text-align: left; }
   .grid td { height: 27px; padding: 0 10px; border-bottom: 1px solid var(--line); text-align: right; }
   .grid :is(th, td).tick { width: 26px; padding: 0 0 0 14px; color: var(--accent); font-weight: 700; }
+  .grid .tick span:not(.placed, .sr) { visibility: hidden; }
   .grid .name { font-weight: 600; }
   .grid .name .key, .grid .name small { display: none; }
   .grid :is(.to, .units) { padding-left: 22px; }
@@ -298,10 +310,12 @@ body { background: var(--chrome); }
   .trend .reading { grid-template-columns: 52px repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; font-size: 13px; }
   .order-book table { font-size: 12px; }
 
-  .status { display: flex; border-top: 1px solid var(--edge); background: var(--chrome); }
+  .status { display: flex; flex-wrap: wrap; border-top: 1px solid var(--edge); background: var(--chrome); }
   .status > span { display: flex; align-items: center; padding: 3px 14px; border-right: 1px solid var(--edge); }
+  .status > span:not(.unsaved) { white-space: nowrap; }
   .status > span:last-child { border: 0; color: var(--soft); }
   .status b { font-weight: 600; }
+  .status .link { margin-left: 12px; }
 
   @media (max-width: 1320px) { .grid .cost { display: none; } }
   @media (max-width: 1180px) {
@@ -321,8 +335,8 @@ body { background: var(--chrome); }
     .toolbar .number-box input { flex: 1; width: 0 !important; }
     .toolbar .number-box .unit { font-size: 0; padding-right: 4px; }
     .toolbar .number-box .unit::before { content: "M"; font-size: 14px; }
-    .approach, .freshness { width: 100%; }
-    .freshness { display: flex; justify-content: space-between; align-items: center; }
+    .approach, .filter, .freshness { width: 100%; }
+    :is(.filter, .freshness) { display: flex; justify-content: space-between; align-items: center; }
     .modes { display: block; }
     .modes button { display: flex; justify-content: space-between; width: 100%; margin: -1px 0 0 !important; padding: 6px 10px; border-radius: 0 !important; }
     .panes, .upper { display: block !important; height: auto !important; overflow: visible !important; }
@@ -346,7 +360,7 @@ body { background: var(--chrome); }
     .bar h1 { flex-basis: 100%; font-size: 21px; }
     .back { display: block; }
     .acts { position: fixed; inset: auto 0 0; z-index: 3; margin: 0; padding: 8px 12px; border-top: 1px solid var(--edge); background: var(--chrome); }
-    .acts .press { flex: 1; padding: 9px 4px; text-align: center; }
+    .acts .press { flex: 1 1 auto; padding: 9px 4px; text-align: center; white-space: nowrap; }
     .acts .main { flex: 1.8; }
     .order :is(dt, dd) { line-height: 32px; }
     .order dd { font-size: 16px; }

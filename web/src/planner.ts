@@ -47,6 +47,8 @@ interface Sale {
   /** The time away these estimates are for. A placed order keeps it when the trip changes. */
   hours: number;
   minimumMargin: number;
+  /** The margin on a typical day last month. */
+  usualMargin: number;
   fall: number | null;
   /** The buy price on the page, 0.1 above the top buy order. The fill estimates only cover orders that start there. */
   listed: number;
@@ -145,6 +147,10 @@ export function dailyMargins(market: Market, id: string, exit: Exit, sell: numbe
   });
 }
 
+export const usualMargin = (market: Market, id: string, exit: Exit, sell: number) =>
+  quantile(dailyMargins(market, id, exit, sell).slice(-30).filter((margin) => margin !== null), 0.5);
+export const isUnusuallyHigh = (margin: number, usual: number) => margin > usual * 1.5;
+
 export function days(market: Market, flip: Flip, range: number): Day[] {
   const margins = dailyMargins(market, flip.id, flip.exit, flip.sell);
   const list: Day[] = [];
@@ -211,7 +217,7 @@ export function findItems(market: Market, trip: Trip): Item[] {
       sold: exit === "npc" ? 1 : estimate("sell", "share"),
     };
     item.exits.push({
-      exit, sell, margin, hours: trip.hours, minimumMargin: minimumMargin(exit, trip), nothing: estimate(order, "nothing"), everything: estimate(order, "everything"), ...terms, ...outcomes(terms, buy),
+      exit, sell, margin, hours: trip.hours, minimumMargin: minimumMargin(exit, trip), usualMargin: usualMargin(market, id, exit, sell), nothing: estimate(order, "nothing"), everything: estimate(order, "everything"), ...terms, ...outcomes(terms, buy),
     });
     items.set(id, item);
   }
@@ -236,14 +242,16 @@ const RANKED_BY = { steady: "low", npc: "profit", profit: "expected" } as const;
 interface Choices {
   skipped?: ReadonlySet<string>;
   placed?: ReadonlyMap<string, PlacedOrder>;
+  /** Leave out sell offers whose margin is well above the item's usual one. NPC prices are fixed, so those stay. */
+  usualOnly?: boolean;
 }
-export function makePlan(approach: Approach, items: Item[], trip: Trip, { skipped = new Set(), placed = new Map() }: Choices = {}): Plan {
+export function makePlan(approach: Approach, items: Item[], trip: Trip, { skipped = new Set(), placed = new Map(), usualOnly = false }: Choices = {}): Plan {
   const key = RANKED_BY[approach];
   const score = (sale: Sale) => sale[key] ?? -Infinity;
   const ready: Flip[] = [], left: Flip[] = [];
   for (const item of items) {
     if (placed.has(item.id)) continue;
-    const allowed = item.exits.filter((sale) => approach !== "npc" || sale.exit === "npc");
+    const allowed = item.exits.filter((sale) => sale.exit === "npc" || (approach !== "npc" && !(usualOnly && isUnusuallyHigh(sale.margin, sale.usualMargin))));
     const sale = [...(allowed.length ? allowed : item.exits)].sort((a, b) => score(b) - score(a))[0];
     if (!sale) continue;
     const flip: Flip = { ...item, ...sale, cost: sale.units * item.buy, group: "next", why: "" };
@@ -252,7 +260,7 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
     else if (sale.exit === "offer" && item.move && item.move.by > 0) leave("avoid", moved(item.move));
     else if (sale.low === null) leave("avoid", "Not enough price history");
     else if (sale.exit === "offer" && sale.low <= 0 && approach !== "profit") leave("avoid", "Loses if prices drop");
-    else if (!allowed.length) leave("next", "No profit at an NPC");
+    else if (!allowed.length) leave("next", approach === "npc" ? "No profit at an NPC" : "Unusually high margin");
     else if (sale.margin < sale.minimumMargin) leave("next", `Margin under ${100 * sale.minimumMargin}%`);
     else if (sale.expected !== null && sale.expected <= 0) leave("next", "Too few would sell");
     else ready.push(flip);

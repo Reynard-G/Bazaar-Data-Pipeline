@@ -34,6 +34,7 @@ watch(moment, () => {
 });
 
 export const trip = reactive<Trip>({ coins: 1000, slots: 21, hours: 10 });
+export const usualOnly = ref(false);
 export const pickedId = ref<string | null>(null);
 export const range = ref(30);
 export const sortKey = ref<SortKey | null>(null);
@@ -45,11 +46,11 @@ const ownChoice = ref<Approach | null>(null);
 // Placed orders the plan works around. Placing one must not reshuffle the rest, so this only catches up when something else remakes the plan.
 const pinned = shallowRef(new Map<string, PlacedOrder>());
 const remakePlan = () => (pinned.value = new Map(placed));
-watch([market, trip, skipped], remakePlan, { deep: true, flush: "sync" });
+watch([market, trip, skipped, usualOnly, ownChoice], remakePlan, { deep: true, flush: "sync" });
 
 const made = computed(() => {
   const items = findItems(market.value, trip);
-  return (Object.keys(APPROACHES) as Approach[]).map((approach) => makePlan(approach, items, trip, { skipped, placed: pinned.value }));
+  return (Object.keys(APPROACHES) as Approach[]).map((approach) => makePlan(approach, items, trip, { skipped, placed: pinned.value, usualOnly: usualOnly.value }));
 });
 // A price typed from the game changes that order only, for the same reason.
 const plans = computed(() =>
@@ -96,7 +97,34 @@ function place(flip: Flip) {
   const following = shown.value.chosen.slice(position.value + 1).find((other) => !placed.has(other.id))?.id;
   placed.set(flip.id, { ...flip, placedAt: time.value });
   checkedPrices.delete(flip.id);
+  cleared.value = null;
   pickedId.value = following ?? flip.id;
+}
+/** The player has claimed this order in game, so its slot and coins are free again. */
+function collect(id: string) {
+  const list = shown.value.chosen.filter((flip) => placed.has(flip.id)).map((flip) => flip.id), at = list.indexOf(id);
+  placed.delete(id);
+  remakePlan();
+  pickedId.value = list[at + 1] ?? list[at - 1] ?? null;
+}
+/** What the last "Start new trip" removed, so it can be undone. */
+const cleared = shallowRef<{ placed: [string, PlacedOrder][]; skipped: string[] } | null>(null);
+function setOrders(orders: Iterable<[string, PlacedOrder]>, skips: Iterable<string>) {
+  placed.clear();
+  skipped.clear();
+  checkedPrices.clear();
+  for (const [id, order] of orders) placed.set(id, order);
+  for (const id of skips) skipped.add(id);
+  remakePlan();
+}
+function startNewTrip() {
+  cleared.value = { placed: [...placed], skipped: [...skipped] };
+  setOrders([], []);
+  pickedId.value = null;
+}
+function undoNewTrip() {
+  setOrders(cleared.value!.placed, cleared.value!.skipped);
+  cleared.value = null;
 }
 function undoPlaced(id: string) {
   placed.delete(id);
@@ -114,9 +142,74 @@ function toggleSkipped(id: string) {
 }
 const outbidCount = computed(() => [...placed.values()].filter(isOutbid).length);
 
+// Orders and settings stay in this browser, so a reload doesn't lose them.
+const SAVE_KEY = "bazaar-flip-planner", ORDER_LIFE = 7 * 864e5;
+/** Raise this when the shape below changes. Older saves are then ignored. */
+const SAVE_VERSION = 1;
+interface Saved {
+  version: number;
+  taken: number;
+  trip: Trip;
+  usualOnly: boolean;
+  approach: Approach | null;
+  skipped: string[];
+  placed: PlacedOrder[];
+  pinned: PlacedOrder[];
+  checkedPrices: [string, number][];
+}
+const saveFailed = ref(false);
+let lastSave: string | null = null;
+function snapshot() {
+  const saved: Saved = {
+    version: SAVE_VERSION, taken: market.value.taken, trip, usualOnly: usualOnly.value, approach: ownChoice.value,
+    skipped: [...skipped], placed: [...placed.values()], pinned: [...pinned.value.values()], checkedPrices: [...checkedPrices],
+  };
+  return JSON.stringify(saved);
+}
+function save() {
+  const text = snapshot();
+  if (text === lastSave) return;
+  try {
+    localStorage.setItem(SAVE_KEY, text);
+    lastSave = text;
+    saveFailed.value = false;
+  } catch {
+    saveFailed.value = true;
+  }
+}
+function restore() {
+  let saved: Saved | null = null;
+  try {
+    saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");
+  } catch {
+    // Storage is blocked or the save is unreadable, so start fresh.
+  }
+  if (saved?.version !== SAVE_VERSION) return;
+  // Buy orders expire in game after seven days.
+  const open = (orders: PlacedOrder[]) => orders.filter((order) => time.value - order.placedAt < ORDER_LIFE).map((order): [string, PlacedOrder] => [order.id, order]);
+  Object.assign(trip, saved.trip);
+  usualOnly.value = saved.usualOnly;
+  ownChoice.value = saved.approach;
+  setOrders(open(saved.placed), saved.skipped);
+  // The same prices bring back the same plan. Newer ones remake it around the placed orders.
+  if (saved.taken !== market.value.taken) return;
+  pinned.value = new Map(open(saved.pinned));
+  for (const [id, buy] of saved.checkedPrices) checkedPrices.set(id, buy);
+}
+restore();
+watch([market, trip, usualOnly, ownChoice, skipped, placed, pinned, checkedPrices], save, { deep: true });
+// Follow changes made in another tab, or the two would overwrite each other's orders.
+if (typeof window !== "undefined")
+  addEventListener("storage", (event) => {
+    if (event.key !== SAVE_KEY) return;
+    restore();
+    lastSave = snapshot();
+  });
+
 export const usePlanner = () => ({
   plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, priceAge, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
+  collect, cleared, startNewTrip, undoNewTrip, saveFailed,
 });
 
 /** On narrow screens a picked item replaces the list, so remember where the list was. */
