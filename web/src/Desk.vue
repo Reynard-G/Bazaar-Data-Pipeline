@@ -285,7 +285,7 @@ body { background: var(--chrome); }
   .order .entry .number-box { margin-right: -5px; line-height: 1.45; }
   .order .entry input { order: 1; width: 8em; font-weight: 600; }
   .order .entry .number-box button { border-right: 1px solid var(--line); border-left: 0; }
-  .order .copy { margin-right: 10px; color: var(--accent); font-size: 12px; text-align: right; text-decoration: underline; text-underline-offset: 2px; }
+  .order .copy { min-width: 42px; margin-right: 10px; white-space: nowrap; color: var(--accent); font-size: 12px; text-align: right; text-decoration: underline; text-underline-offset: 2px; }
   .message { margin-bottom: 8px; padding: 7px 10px; border-radius: 3px; background: var(--note-fill); }
   .message.warn { background: var(--warn-fill); color: var(--warn); }
   .message :is(p, button) + :is(p, button) { margin-top: 6px; }
