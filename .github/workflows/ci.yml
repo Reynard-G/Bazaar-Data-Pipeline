@@ -35,3 +35,22 @@ jobs:
         working-directory: gold
         env:
           PROJECT_ID: ci
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      # Also checks the types, including those of the browser checks.
+      - run: npm run build
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: npm run checks
