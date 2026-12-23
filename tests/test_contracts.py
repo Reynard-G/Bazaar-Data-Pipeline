@@ -1,9 +1,8 @@
 """Hypixel's source semantics, checked against the pipeline from a raw payload.
 
-Everything past staging reads sell_offers and buy_orders, so these are the only tests that
-start from Hypixel's own field names. A summary is named for what a taker can do, not for
-the orders resting in it: buy_summary lists the sell offers an instant buy fills from, and
-sell_summary the buy orders an instant sell fills.
+These are the only tests that start from Hypixel's own field names. A summary is named for the
+taker: buy_summary lists the sell offers an instant buy fills from, and sell_summary the buy
+orders an instant sell fills.
 """
 
 from datetime import datetime, timezone
@@ -78,11 +77,10 @@ def test_sell_offers_ascend_and_buy_orders_descend(quotes):
     assert (reversed_book.sell_levels_unordered_at, reversed_book.buy_levels_unordered_at) == (1, 1)
 
 
-# Two consecutive bronze snapshots, 2026-09-21 12:00:01 and 12:00:21 UTC, trimmed to three
-# levels a side. Between them 19 ENCHANTED_SUGAR_CANE were bought instantly from the best
-# sell offer and 82 TITANIUM_ORE sold instantly into the best buy order; nothing else on
-# either book moved. Measured over the hour: rises in buyMovingWeek matched the sell-offer
-# side 1,293 times against 60 for the other side (design doc ADR-023).
+# Two consecutive snapshots, 2026-09-21 12:00:01 and 12:00:21 UTC, trimmed to three levels a
+# side. Between them 19 ENCHANTED_SUGAR_CANE were bought instantly and 82 TITANIUM_ORE sold
+# instantly. Over the hour, rises in buyMovingWeek matched the sell-offer side 1,293 times
+# against 60 for the other side (ADR-023).
 TRADED_MS = (1789992001039, 1789992021016)
 SUGAR_CANE = [
     {

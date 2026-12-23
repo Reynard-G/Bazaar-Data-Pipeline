@@ -1,14 +1,8 @@
-"""Quality checks over the silver tables.
+"""Quality checks over the silver tables, returned as exception rows and never raised.
 
-Every check returns exception rows rather than raising. These conditions originate in a
-third-party source that can and does emit odd books, so halting the batch would turn a data
-quirk into an outage. Anomalies are recorded and the affected rows stay in the table,
-flagged, for the gold layer to exclude deliberately.
-
-Zero volume and an out-of-order book are states rather than events: the condition holds in
-every snapshot until the source changes, so they are reported once per key for the batch
-with the first and last snapshot that showed them. Emitting zero volume per snapshot
-produced 31,367 rows for a real half hour, around 1.5M a day.
+The source can emit odd books, so halting would turn a data quirk into an outage. Zero volume
+and out-of-order books are reported once per key per batch: one row per snapshot came to
+31,367 for a real half hour, around 1.5M a day.
 """
 
 from __future__ import annotations

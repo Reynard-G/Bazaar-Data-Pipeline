@@ -1,7 +1,6 @@
-# Backfill (spec docs/superpowers/specs/2026-10-13-phase5-nightly-and-backfill-design.md): rebuild
-# gold from start to end, and silver first if asked. The eight models that read only their own day
-# run four days at a time; everything else reads earlier days, so it runs in date order after them.
-# Cautious selection runs each test only once all its parents are built for the day (2026-10-13).
+# Backfill: rebuild gold from start to end, and silver first if asked. The eight models that read
+# only their own day run four days at a time; everything else reads earlier days, so it runs in
+# date order after them. Cautious selection runs each test only once all its parents are built.
 main:
   params: [input]
   steps:

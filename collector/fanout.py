@@ -1,9 +1,7 @@
 """Sub-minute collection via Cloud Tasks.
 
-Cloud Scheduler cron cannot express intervals shorter than a minute, and sleeping inside a
-Cloud Run request bills the container for the wait. Cloud Tasks holds the delay instead:
-one scheduler tick enqueues several tasks with staggered schedule_time values, and the
-container only wakes for the fetch itself.
+Cloud Scheduler cannot run more than once a minute, and sleeping inside a Cloud Run request is
+billed. One tick instead enqueues several tasks with staggered schedule_time values.
 """
 
 from __future__ import annotations
@@ -134,14 +132,11 @@ class TaskFanout:
         self._phase_seconds = phase_seconds
 
     def schedule(self, source: str, now: datetime, last_published_ms: int | None = None) -> list[int]:
-        """Enqueue collect tasks for the current tick and lookahead ticks.
+        """Enqueue collect tasks for this tick and the lookahead ticks, and return the new offsets.
 
-        Lookahead tasks fire PUBLICATION_MARGIN_MS after the source's publication grid, read
-        from last_published_ms, a lastUpdated on the accepted grid. Without one, for a source with no
-        fixed grid, or with offsets that are not whole publication periods, they fire
-        phase_seconds past each offset.
-
-        Returns the distinct offsets that were newly enqueued.
+        Lookahead tasks fire PUBLICATION_MARGIN_MS after the publication grid of last_published_ms, a
+        lastUpdated on the accepted grid. Without one, or when the source has no fixed grid or the
+        offsets are not whole publication periods, they fire phase_seconds past each offset.
         """
         # Floored to the minute so a scheduler retry within the same tick reuses the same
         # task names and is deduplicated by Cloud Tasks instead of double-enqueueing.

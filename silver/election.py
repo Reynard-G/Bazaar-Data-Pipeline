@@ -35,13 +35,9 @@ class ElectionRead(NamedTuple):
 def read_election(con: DuckDBPyConnection, path: str) -> ElectionRead:
     """One row per perk in force, and one reject per object that is not a usable payload.
 
-    A mayor holding no perks, such as Mayor Nancy standing in when nobody is elected, keeps
-    one row with a null perk: dropping the payload would lose the record that no perk
-    applied. A special mayor has no minister, so that payload yields mayor rows only. A
-    payload without a mayor is a reject; the collector quarantines those, so one reaching
-    bronze means that check changed.
-
-    Every day before 2026-09-27 has no election directory, and reads as empty.
+    A mayor with no perks keeps one row with a null perk, and a special mayor has no minister. The
+    collector quarantines payloads without a mayor, so one rejected here means that check changed.
+    Days before 2026-09-27 have no election directory and read as empty.
     """
     files = list_objects(con, path)
     if not files:

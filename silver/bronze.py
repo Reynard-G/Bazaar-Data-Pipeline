@@ -124,14 +124,10 @@ def rejects_table(con: DuckDBPyConnection, name: str, object_keys: list[str]) ->
 
 
 def stage_bronze(con: DuckDBPyConnection, path: str) -> BronzeRead:
-    """Read clean batches once, keeping only what the quotes need.
+    """Parse each object once, keeping only the quotes.
 
-    A day of books held in memory is several gigabytes, while everything silver keeps from
-    them is read off the top of each side. The quotes are therefore taken in the same pass
-    as the parse, and only they are kept, with the object each came from.
-
-    An object is usable when it carries a snapshot time and at least one product; any other
-    object is a reject, found as an object no quote came from.
+    A day of whole books is several gigabytes in memory. An object is usable when it carries a
+    snapshot time and at least one product, and any other is a reject.
     """
     files = list_objects(con, path)
     if not files:

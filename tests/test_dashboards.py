@@ -1,10 +1,7 @@
-"""The Live flips panel scores Hypixel's book in a Grafana SQL expression. bazaar-grafana
-cannot read the trading rules seed or dbt's vars, so the expression carries copies of them,
-and these tests fail when a copy drifts from gold.
-
-Panels that show mayor terms carry copies of grafana/queries/mayor_*.sql, since dashboard JSON
-cannot include files; the mayor tests fail when a copy drifts, and the market tests keep the
-public dashboard C free of anything a logged-out viewer could use to bypass BigQuery's cache.
+"""Dashboard JSON cannot include files and bazaar-grafana cannot read dbt's vars, so the panels
+carry copies of the trading rules and of grafana/queries/mayor_*.sql. These tests fail when a
+copy drifts. The market tests keep the public dashboard C free of anything a logged-out viewer
+could use to bypass BigQuery's cache.
 """
 
 import csv

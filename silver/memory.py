@@ -1,10 +1,8 @@
-"""Container memory read from inside the container, where every byte is visible.
+"""Container memory read from the cgroup's own counters.
 
-Cloud Run's memory metric has a 60 s sample period and this job's peak lasts about two
-minutes, so identical builds of one day reported anything from 0.53 to 0.86 of the limit.
-The cgroup's own counters record the true peak, and memory.stat splits it into program
-memory (anon) and cached files (file), of which shmem is the part backed by memory: on
-Cloud Run that includes whatever DuckDB spills to its temp directory under /tmp.
+Cloud Run's metric samples every 60 s and this job's peak lasts about two minutes, so builds of
+one day read 0.53 to 0.86 of the limit. In memory.stat, shmem is the part of file backed by
+memory, which on Cloud Run includes whatever DuckDB spills under /tmp.
 """
 
 from __future__ import annotations

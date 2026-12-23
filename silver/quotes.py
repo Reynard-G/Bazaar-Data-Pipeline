@@ -1,11 +1,7 @@
 """Top-of-book quotes: one row per (snapshot, product).
 
-The head of the sell offers is the best sell price, and the head of the buy orders the best
-buy price.
-
-The quick_* columns carry quick_status's volumes under Hypixel's own names, so each maps to
-one source field. Hypixel names a side for the taker: quick_buy_* describes the sell offers
-that best_sell_* reads, and quick_buy_moving_week counts the week's instant buys.
+The quick_* columns keep Hypixel's own names, which describe the taker: quick_buy_* covers the
+sell offers that best_sell_* reads, and quick_buy_moving_week the week's instant buys.
 """
 
 from __future__ import annotations
@@ -18,19 +14,9 @@ BOOK_COLUMNS = ("source_timestamp", "product_id", "sell_offers", "buy_orders", "
 def _first_unordered_level(book: str, ascending: bool) -> str:
     """The lowest depth at which this book stops running the right way, or null.
 
-    Sell offers ascend with depth and buy orders descend. Monotonicity is a property of the
-    array, so it is decided per row, by comparing the book against its own sorted copy.
-    Locating the offending level needs a scan of the array, so that only runs for a book
-    already known to be broken.
-
-    A level with no price cannot be placed in the book at all, and is reported at its own
-    depth. The comparison treats two missing prices as equal, and sorting moves them to one
-    end of the book, the last sell offer or the best buy order, so a null already sitting
-    there compares as ordered. Any run of nulls that survives the comparison reaches that
-    end, so the one level there settles it.
-
-    A side absent from the payload is reported at depth 0. Hypixel sends an empty list for
-    a side without orders, so an absent one is a defect, not a thin market.
+    A level with no price is reported at its own depth. Sorting moves nulls to one end of the book,
+    so a null already there compares as ordered and that end is checked separately. An absent side
+    is reported at depth 0: Hypixel sends an empty list for a side without orders.
     """
     prices = f"{book}_prices"
     end = f"{prices}[len({prices})]" if ascending else f"{prices}[1]"

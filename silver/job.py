@@ -182,10 +182,8 @@ class RunPlan(NamedTuple):
 def plan_run(argv: list[str] | None = None, today: date | None = None) -> RunPlan:
     """Resolve one day's paths and the day itself.
 
-    The day comes from the requested date rather than the clock, and everything the batch
-    stamps on its rows derives from it, so a rerun of an old day stamps what it stamped the
-    first time. Without that, every reprocess would differ and the exit criterion would be
-    unmeetable.
+    Everything stamped on the rows derives from the requested date and never from the clock, so
+    rebuilding an old day reproduces what the first build wrote.
     """
     parser = argparse.ArgumentParser(prog="silver", description="Build silver from bronze for one day.")
     parser.add_argument(

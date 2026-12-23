@@ -259,15 +259,8 @@ def test_http_server_health_and_collect(tmp_path):
 
 
 def test_a_collect_that_raises_answers_500_rather_than_dropping_the_connection(tmp_path):
-    """An unexpected failure has to come back as a response, not as a closed socket.
-
-    collect_once wraps every call it makes, so reaching here at all means a defect rather
-    than a bad day at Hypixel. Unhandled, it escapes into the server, which closes the
-    connection without answering: Cloud Tasks sees a reset rather than a status, and the
-    only account of what happened is a stack trace on stderr. The same handling /enqueue
-    already has turns that into a failure with a reason attached. The run still writes no
-    fetch-log record, because that is collect_once's to write and it never returned.
-    """
+    """collect_once wraps every call it makes, so an exception here is a defect. Unhandled, it
+    closes the socket: Cloud Tasks sees a reset, and the only account of it is a stack trace."""
     fetcher = FakeFetcher(RuntimeError("boom"))
     server = CollectorHTTPServer(("127.0.0.1", 0), CollectorHandler, fetcher, LocalSink(tmp_path))
 

@@ -24,17 +24,11 @@ def publish_file(incoming: Path, directory: Path) -> None:
 
 
 def write_partitioned(relation: DuckDBPyRelation, path: str, order_by: str, day: date) -> None:
-    """Replace the partition of the day built, and of any other day present in relation,
-    with one file each, leaving the rest.
+    """Replace the partition of the day built, and of any other day in relation, with one file.
 
-    Only those partitions are touched, so correcting one day never destroys the rest of the
-    table. The day built is written even with no rows: a rebuild that no longer produces any
-    would otherwise leave the earlier build's rows in place. A partition is always exactly
-    one file: any file an earlier writer left beside it, such as the several part files
-    Spark wrote, would double-count its rows.
-
-    order_by must be a total order. The file is then the same on every rebuild of the day,
-    not merely its rows.
+    The day built is written even with no rows, or a rebuild that produces none would leave the
+    earlier build's rows. A second file in a partition would double-count its rows. order_by must
+    be a total order, so that every rebuild writes the same file.
     """
     present = {partition for (partition,) in relation.project("dt").distinct().fetchall()}
     for partition in sorted(present | {day.isoformat()}):

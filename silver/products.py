@@ -21,12 +21,8 @@ ITEMS_COLUMNS = {
 def read_items(con: DuckDBPyConnection, path: str, through: date) -> DuckDBPyRelation:
     """One row per catalogue entry, up to the end of `through`.
 
-    The items endpoint returns an array, not a map. It is fetched daily and the lake keeps
-    every version, so reading all of them would attach versions to a day that did not exist
-    on it: a rebuild months later would open SCD Type 2 rows the original run never saw and
-    the day would no longer replay identically. The bound is exclusive at the following
-    midnight rather than at the day's own start, because the version describing a day is
-    collected at 00:15 UTC on that day.
+    Later versions are left out so that a rebuild replays identically. The bound is the following
+    midnight because the version describing a day is collected at 00:15 UTC on that day.
     """
     following_midnight = datetime.combine(through + timedelta(days=1), time(), timezone.utc)
     bound_ms = (following_midnight - EPOCH) // timedelta(milliseconds=1)
@@ -49,22 +45,11 @@ def read_items(con: DuckDBPyConnection, path: str, through: date) -> DuckDBPyRel
 def build_product_dimension(
     traded_products: DuckDBPyRelation, catalog: DuckDBPyRelation, batch_date: date
 ) -> DuckDBPyRelation:
-    """Attach catalogue attributes to every traded product.
+    """Attach catalogue attributes to every traded product, opening a row when one changes.
 
-    The join is a left join by necessity, not by preference. Roughly 53% of live Bazaar
-    products have no catalogue entry, so an inner join would silently discard more than half
-    the market, and a failing join would stop the pipeline on a permanent condition. Those
-    products are carried as bazaar-native, which is the record that they are uncatalogued:
-    the condition never changes, so it is a property of the product and not a daily
-    exception.
-
-    Type 2 versioning: the catalogue is fetched daily but changes rarely, so a row is opened
-    when an attribute changes rather than once per catalogue version. IS DISTINCT FROM
-    counts an attribute appearing or disappearing as a change.
-
-    batch_date is the day being built rather than the wall clock, so reprocessing a past
-    day reproduces the same valid_from for bazaar-native products, the start of that day,
-    instead of restamping them with today.
+    A left join, because roughly 53% of live products have no catalogue entry. Those are kept as
+    bazaar-native, not raised as exceptions. batch_date is the day being built, so a rebuild
+    gives them the same valid_from.
     """
     versioned = catalog.query("catalog", """
         WITH changes AS (

@@ -1,6 +1,5 @@
-# Nightly build (spec docs/superpowers/specs/2026-10-13-phase5-nightly-and-backfill-design.md):
-# silver for one day, then gold for the same day. The day is yesterday in UTC unless given, and
-# is computed once, so a rerun or a run past midnight cannot build two different days.
+# Nightly build: silver for one day, then gold for the same day. The day is yesterday in UTC
+# unless given, and is computed once, so a rerun or a run past midnight cannot build two days.
 main:
   params: [input]
   steps:
