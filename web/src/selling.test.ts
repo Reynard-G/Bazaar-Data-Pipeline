@@ -157,3 +157,28 @@ test("a new trip keeps unsold items and today's NPC sales, and restarts the prof
   page.undoNewTrip();
   expect(page.made.value).toBe(made);
 });
+
+test("a tax change reaches placed orders and unsold items, and the level is remembered", async () => {
+  const page = await open(), key = hold(page, "Shard Kraken"), order = placeNamed(page, "Essence Undead");
+  const shown = () => page.shown.value.chosen.find((flip) => flip.id === order.id)!, offer = () => page.routeOf(page.holdings.get(key)!)!;
+  const before = offer().each;
+  page.flipperLevel.value = 2;
+  expect(offer().each).toBeGreaterThan(before);
+  expect(shown().expected!).toBeGreaterThan(order.expected!);
+  page.moment.value = "derpy";
+  await nextTick();
+  expect(shown().net).toBeCloseTo(order.sell * 0.96, 6);
+  expect(shown().buy).toBe(order.buy);
+  await nextTick();
+  expect((await open()).flipperLevel.value).toBe(2);
+});
+
+test("an ordered item without a current price says so, and is not called outbid", async () => {
+  const page = await open(), order = placeNamed(page, "Shard Kraken");
+  expect(page.hasPrice(order.id)).toBe(true);
+  const { [order.id]: _, ...book } = page.quotes.value.book;
+  page.quotes.value = { ...page.quotes.value, book, flips: page.quotes.value.flips.filter((quote) => quote.id !== order.id) };
+  expect(page.hasPrice(order.id)).toBe(false);
+  expect(page.isOutbid(order)).toBe(false);
+  expect(page.shown.value.chosen.some((flip) => flip.id === order.id)).toBe(true);
+});

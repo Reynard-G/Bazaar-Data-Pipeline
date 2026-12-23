@@ -2,7 +2,7 @@
 import Desk from "./Desk.vue";
 import { moment } from "./usePlanner";
 
-const moments = [["loaded", "Just loaded"], ["later", "20 minutes later"], ["stopped", "Updates stopped"]] as const;
+const moments = [["loaded", "Just loaded"], ["later", "20 minutes later"], ["stopped", "Updates stopped"], ["derpy", "Derpy’s tax"]] as const;
 </script>
 
 <template>

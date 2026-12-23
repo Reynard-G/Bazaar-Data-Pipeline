@@ -11,13 +11,14 @@ import OrderBook from "./OrderBook.vue";
 import RangeToggle from "./RangeToggle.vue";
 import TrendChart from "./TrendChart.vue";
 
-const { holding: held, toSell, routes, lowest, nextOffer, isUndercut, pricesAreOld, age, npcReset, stepToSell, chooseWay, askPrice, list, unlist, sell, canUndoCollected, undoCollected } = usePlanner();
+const { holding: held, toSell, routes, lowest, nextOffer, isUndercut, hasPrice, pricesAreOld, age, npcReset, stepToSell, chooseWay, askPrice, list, unlist, sell, canUndoCollected, undoCollected } = usePlanner();
 const holding = computed(() => held.value!);
 const order = computed(() => holding.value.order);
 const route = computed(() => routes.value.find((other) => other.way === holding.value.way));
 const ways = computed(() => (Object.keys(WAYS) as Way[]).map((way) => ({ way, route: routes.value.find((other) => other.way === way) })).filter(({ way, route }) => way === "offer" || route));
 const position = computed(() => toSell.value.findIndex((other) => other.key === holding.value.key));
 const isListed = computed(() => holding.value.listedAt !== null);
+const isPriced = computed(() => hasPrice(order.value.id));
 const canSell = computed(() => isListed.value || holding.value.way !== "offer");
 const losesEveryWay = computed(() => routes.value.length > 0 && routes.value.every((other) => (other.expected ?? other.profit) < 0));
 const next = computed(() => nextOffer(holding.value));
@@ -41,13 +42,15 @@ watch(() => [holding.value.key, holding.value.units, holding.value.way, route.va
   </header>
   <div class="detail">
     <section class="order">
-      <div v-if="isListed" class="message" :class="{ warn: isUndercut(holding) }">
+      <div v-if="isListed" class="message" :class="{ warn: isUndercut(holding) || !isPriced }">
         <p><b>Listed at {{ price(holding.asking!) }}</b>, {{ clock(holding.listedAt!) }}. When you claim the coins, enter how many sold and press Sold.</p>
+        <p v-if="!isPriced">This item has no current price here, so check in game whether you’ve been undercut.</p>
         <template v-if="isUndercut(holding)">
           <p>You’ve been undercut. The lowest offer is now {{ price(lowest(holding)!) }}, so yours waits behind it.</p>
           <button type="button" class="press" @click="list(holding.key, next!)">I moved it to {{ price(next!) }}</button>
         </template>
       </div>
+      <p v-else-if="!isPriced && holding.way !== 'npc'" class="message warn"><b>This item has no current price here.</b> Check the lowest sell offer in game and enter your own price.</p>
       <p v-else-if="holding.way === 'offer' && !route" class="message warn"><b>Nobody else is selling this,</b> so there’s no offer to price against. Enter your own price.</p>
       <p v-else-if="losesEveryWay" class="message warn"><b>Selling now would lose money.</b> You can wait instead, but the page can’t tell whether the price will recover.</p>
       <p v-else-if="pricesAreOld && holding.asking === null && holding.way !== 'npc'" class="message warn"><b>This price is {{ age.replace(" ago", "") }} old.</b> Check {{ holding.way === "offer" ? "the lowest sell offer in game and enter the price you’ll use" : "the top buy orders in game before you sell" }}.</p>
@@ -80,8 +83,8 @@ watch(() => [holding.value.key, holding.value.units, holding.value.way, route.va
         <dt>Profit{{ holding.way === "offer" ? " if it all sells" : "" }}</dt><dd><b>{{ gain(route.profit) }}</b></dd>
       </dl>
     </section>
-    <section class="history"><header><h2>Is this price normal?<HelpTip topic="normalPrice" /></h2><RangeToggle /></header><TrendChart :flip="order" selling :price-height="190" /></section>
-    <section class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="order.id" :selling="holding.way === 'offer' && route ? [route.price, holding.units] : null" /></section>
+    <section v-if="isPriced" class="history"><header><h2>Is this price normal?<HelpTip topic="normalPrice" /></h2><RangeToggle /></header><TrendChart :flip="order" selling :price-height="190" /></section>
+    <section v-if="isPriced" class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="order.id" :selling="holding.way === 'offer' && route ? [route.price, holding.units] : null" /></section>
   </div>
 </template>
 

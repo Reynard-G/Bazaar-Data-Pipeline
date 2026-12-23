@@ -13,12 +13,12 @@ import SellList from "./components/SellList.vue";
 import SellPanel from "./components/SellPanel.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
-import { about, clock, dropHours, gain, moved, NPC_LIMIT, percent, price, short, whole, wholePercent, type Flip, type Group } from "./planner";
-import { APPROACHES, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
+import { about, clock, dropHours, gain, moved, NPC_LIMIT, percent, price, saleTax, short, whole, wholePercent, type Flip, type Group } from "./planner";
+import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
   plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
+  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
@@ -48,6 +48,7 @@ async function moveRow(by: number) {
   document.querySelector(".grid tr[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
 }
 function note(flip: Flip): { text: string; warn?: boolean } {
+  if (!hasPrice(flip.id)) return { text: "No current price", warn: true };
   if (isOutbid(flip)) return { text: `Outbid, top order is ${price(topBuy(flip.id))}`, warn: true };
   if (placed.has(flip.id)) return { text: `Placed at ${price(flip.buy)}` };
   if (isOverLimit(flip)) return { text: "Over the price limit", warn: true };
@@ -86,7 +87,13 @@ function note(flip: Flip): { text: string; warn?: boolean } {
     <SplitterGroup direction="vertical" class="panes" auto-save-id="desk">
       <SplitterPanel :default-size="50" :min-size="20" class="upper">
         <TabsRoot v-model="view" class="views">
-          <TabsList class="tabs" aria-label="Views"><TabsTrigger value="buy">Buy</TabsTrigger><TabsTrigger value="sell">Sell{{ toSell.length ? ` (${toSell.length})` : "" }}</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger></TabsList>
+          <div class="tabs">
+            <TabsList aria-label="Views"><TabsTrigger value="buy">Buy</TabsTrigger><TabsTrigger value="sell">Sell{{ toSell.length ? ` (${toSell.length})` : "" }}</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger></TabsList>
+            <div class="tax" :class="{ raised: market.taxTimes > 1 }">
+              <label for="tax">Sale tax<b v-if="market.taxTimes > 1">, {{ market.taxTimes }}× normal</b></label><HelpTip topic="tax" />
+              <select id="tax" v-model="flipperLevel"><option v-for="level in [0, 1, 2]" :key="level" :value="level">{{ +(100 * saleTax(level, market.taxTimes)).toFixed(3) }}%, Flipper {{ level }}</option></select>
+            </div>
+          </div>
           <TabsContent value="buy" class="scroll" tabindex="-1">
             <table class="grid" tabindex="0" aria-label="Flips. Use the up and down arrow keys to move." @keydown.down.self.prevent="moveRow(1)" @keydown.up.self.prevent="moveRow(-1)">
               <thead><tr>
@@ -138,8 +145,9 @@ function note(flip: Flip): { text: string; warn?: boolean } {
           </header>
           <div class="detail">
             <section class="order">
-              <div v-if="placed.has(current.id)" class="message" :class="{ warn: isOutbid(current) }">
+              <div v-if="placed.has(current.id)" class="message" :class="{ warn: isOutbid(current) || !hasPrice(current.id) }">
                 <p><b>Placed at {{ price(current.buy) }}</b>, {{ clock(placed.get(current.id)!.placedAt) }}. When you claim it in game, enter how many you got and press Collected.</p>
+                <p v-if="!hasPrice(current.id)">This item has no current price here, so check in game whether you’ve been outbid.</p>
                 <template v-if="isOutbid(current)">
                   <p>You’ve been outbid. The top order is now {{ price(topBuy(current.id)) }}, so yours waits behind it.
                     <template v-if="topBuy(current.id) + 0.1 > limit(current)">Going higher isn’t worth it.</template></p>
@@ -182,8 +190,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
               <dl><dt>At this price</dt><dd>{{ gain(current.profit) }}</dd><dt>After a price drop</dt><dd>{{ gain(current.low) }}</dd></dl>
               <p v-if="current.fall" class="quiet">About one time in ten, this sell price fell {{ percent(-current.fall) }} or more within {{ dropHours(current.hours) }} hours.</p>
             </section>
-            <section class="history"><header><h2>Is this margin normal?<HelpTip topic="normal" /></h2><RangeToggle /></header><TrendChart :flip="current" :price-height="115" :margin-height="58" /></section>
-            <section class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="current.id" :buying="[current.buy, current.units]" :selling="current.exit === 'offer' ? [current.sell, current.units] : null" /></section>
+            <section v-if="hasPrice(current.id)" class="history"><header><h2>Is this margin normal?<HelpTip topic="normal" /></h2><RangeToggle /></header><TrendChart :flip="current" :price-height="115" :margin-height="58" /></section>
+            <section v-if="hasPrice(current.id)" class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="current.id" :buying="[current.buy, current.units]" :selling="current.exit === 'offer' ? [current.sell, current.units] : null" /></section>
           </div>
         </template>
       </SplitterPanel>
@@ -244,6 +252,10 @@ body { background: var(--chrome); }
   .modes [data-state=checked] span { color: inherit; }
   .filter label { display: flex; gap: 6px; align-items: center; min-height: 29px; cursor: pointer; }
   .filter input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+  .tax { display: flex; align-items: center; margin-left: auto; padding-bottom: 4px; color: var(--soft); font-size: 12px; }
+  .tax select { height: 24px; margin-left: 8px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 3px; background: var(--control); color: var(--ink); font: inherit; }
+  .tax.raised { color: var(--warn); }
+  .tax.raised select { border-color: var(--warn); }
   .freshness { margin-left: auto; }
   .freshness p { display: flex; gap: 10px; align-items: center; min-height: 29px; }
   .freshness.old { color: var(--warn); }
@@ -251,9 +263,10 @@ body { background: var(--chrome); }
   .panes { flex: 1; min-height: 0; }
   .upper, .lower { min-height: 0; background: var(--page); }
   .views { display: flex; flex-direction: column; height: 100%; }
-  .tabs { display: flex; gap: 2px; padding: 6px 14px 0; border-bottom: 1px solid var(--edge); background: var(--chrome); }
-  .tabs button { margin-bottom: -1px; padding: 4px 16px; border: 1px solid transparent; color: var(--soft); }
-  .tabs button[data-state=active] { border-color: var(--edge) var(--edge) var(--page); border-radius: 3px 3px 0 0; background: var(--page); color: var(--ink); }
+  .tabs { display: flex; flex-wrap: wrap; align-items: flex-end; padding: 6px 14px 0; border-bottom: 1px solid var(--edge); background: var(--chrome); }
+  .tabs [role=tablist] { display: flex; gap: 2px; }
+  .tabs [role=tab] { margin-bottom: -1px; padding: 4px 16px; border: 1px solid transparent; color: var(--soft); }
+  .tabs [role=tab][data-state=active] { border-color: var(--edge) var(--edge) var(--page); border-radius: 3px 3px 0 0; background: var(--page); color: var(--ink); }
   .scroll { flex: 1; min-height: 0; overflow: auto; }
   .pad { padding: 12px 16px; }
   .handle { height: 7px; border-block: 1px solid var(--edge); background: var(--chrome); cursor: row-resize; }
@@ -351,6 +364,8 @@ body { background: var(--chrome); }
     .toolbar .number-box .unit { font-size: 0; padding-right: 4px; }
     .toolbar .number-box .unit::before { content: "M"; font-size: 14px; }
     .approach, .filter, .freshness { width: 100%; }
+    .tax { order: -1; width: 100%; }
+    .tax select { height: 29px; margin-left: auto; }
     :is(.filter, .freshness) { display: flex; justify-content: space-between; align-items: center; }
     .modes { display: block; }
     .modes button { display: flex; justify-content: space-between; width: 100%; margin: -1px 0 0 !important; padding: 6px 10px; border-radius: 0 !important; }

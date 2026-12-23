@@ -4,13 +4,14 @@ import { about, clock, gain, price, whole, WAYS, type Holding } from "../planner
 import { usePlanner } from "../usePlanner";
 import HelpTip from "./HelpTip.vue";
 
-const { ready, listed, tripSales, made, holding, holdings, routeOf, isUndercut, lowest, undoSale, profitOf, pick } = usePlanner();
+const { ready, listed, tripSales, made, holding, holdings, routeOf, isUndercut, hasPrice, lowest, undoSale, profitOf, pick } = usePlanner();
 const groups = computed(() =>
   [{ title: "Ready to sell", text: "List these, or sell them outright", items: ready.value }, { title: "Listed", text: "Waiting for buyers", items: listed.value }].filter((group) => group.items.length),
 );
 function note(item: Holding): { text: string; warn?: boolean } {
   const route = routeOf(item);
   if (isUndercut(item)) return { text: `Undercut, lowest offer is ${price(lowest(item)!)}`, warn: true };
+  if (!hasPrice(item.order.id) && item.way !== "npc") return { text: "No current price", warn: true };
   if (!route) return { text: "Nobody else is selling", warn: true };
   if (route.profit < 0) return { text: "Sells for less than you paid", warn: true };
   if (item.listedAt !== null) return { text: `Listed ${clock(item.listedAt)}` };
