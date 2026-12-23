@@ -1,9 +1,9 @@
 import { beforeEach, vi } from "vitest";
 
-export const SAVE = "bazaar-flip-planner", store = new Map<string, string>();
+export const SAVE = "bazaar-flip-planner", UNREAD = `${SAVE}-unread`, store = new Map<string, string>();
 beforeEach(() => {
   store.clear();
-  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value), removeItem: (key: string) => store.delete(key) });
 });
 
 /** Opens the page afresh, as a reload would. */

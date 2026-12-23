@@ -1,4 +1,4 @@
-import { expect, look, Planner, says, test } from "./planner";
+import { expect, look, neverSays, Planner, says, test } from "./planner";
 
 test("usual margins only leaves out unusually high ones", look, async ({ planner }) => {
   const filter = planner.page.getByRole("checkbox", { name: "Usual margins only" });
@@ -68,6 +68,43 @@ test("two tabs keep each other's orders", async ({ planner, context }) => {
   await planner.place("Enchanted Mycelium");
   await says(planner.status, "3 of 21 placed");
   await says(other.status, "3 of 21 placed");
+});
+
+async function changeSave(planner: Planner, changes: Record<string, unknown>) {
+  await planner.page.evaluate((changes) => {
+    localStorage["bazaar-flip-planner"] = JSON.stringify({ ...JSON.parse(localStorage["bazaar-flip-planner"]), ...changes });
+  }, changes);
+}
+
+test("a save with a part missing still opens with its orders", async ({ planner }) => {
+  await planner.place("Shard Kraken", "Enchanted Raw Cod", "Essence Undead");
+  await changeSave(planner, { skipped: undefined });
+  await planner.reload();
+  await says(planner.status, "3 of 21 placed");
+});
+
+test("the page says when saved orders may be missing, until the player has checked", look, async ({ planner }) => {
+  const warning = "Some saved orders may be missing";
+  await planner.place("Shard Kraken");
+  await changeSave(planner, { version: 0 });
+  await planner.reload();
+  await says(planner.status, "0 of 21 placed", warning);
+  await planner.expectGoodLook();
+  await planner.reload();
+  await says(planner.status, warning);
+  await planner.press("I’ve checked");
+  await neverSays(planner.status, warning);
+  await planner.reload();
+  await neverSays(planner.status, warning);
+});
+
+test("a save from another tab that can't be read leaves this tab's orders alone", async ({ planner, context }) => {
+  await planner.place("Shard Kraken");
+  const other = new Planner(await context.newPage());
+  await other.page.goto("/");
+  await other.ready();
+  await changeSave(other, { version: 0 });
+  await says(planner.status, "1 of 21 placed", "Some saved orders may be missing");
 });
 
 test("the page says when the browser blocks saving", look, async ({ planner, problems }) => {
