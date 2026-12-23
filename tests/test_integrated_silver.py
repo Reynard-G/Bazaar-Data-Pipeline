@@ -106,23 +106,3 @@ def test_reject_output_inside_lake(con, tmp_path):
     with pytest.raises(ValueError):
         build(con, lake, DAY, lake/"silver", seen)
     assert not (lake/"silver").exists()
-
-
-def test_compare_written_files_detects_corruption(con, tmp_path):
-    from analysis.verify_integrated_silver import verify
-
-    lake = tmp_path / "lake"
-    manifest, seen = inputs(lake)
-    core, depth, trial = (tmp_path / name for name in ["core", "depth", "trial"])
-    build_silver(con, str(lake/"bronze/bazaar"), str(lake/"bronze/items"),
-                 str(lake/"bronze/election"), str(core), DAY)
-    build_extensions(con, manifest, depth, {"bazaar"})
-    build(con, lake, DAY, trial, seen)
-    args = trial, core, manifest, depth/"manifest.json"
-    assert verify(*args)["depth_hours"] == 2
-    next((trial/"extensions/depth").rglob("*.parquet")).write_bytes(b"wrong")
-    with pytest.raises(ValueError, match="Depth mismatch"):
-        verify(*args)
-    next((trial/"core/quotes").rglob("*.parquet")).write_bytes(b"wrong")
-    with pytest.raises(ValueError, match="Core mismatch"):
-        verify(*args)

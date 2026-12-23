@@ -25,10 +25,13 @@ deploy.env.sh
 # Archives
 *.zip
 
-# Agent instructions and internal documentation
-AGENTS.md
-CLAUDE.md
+# Agent instructions, internal documentation and research
+*.md
+!/README.md
 docs/
+analysis/
+experiments/
+research/
 
 # dbt
 gold/target/
