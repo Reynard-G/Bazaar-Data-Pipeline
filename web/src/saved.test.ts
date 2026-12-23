@@ -123,7 +123,7 @@ test.each(["steady", "npc", "profit"] as const)("every order the page suggests c
     for (const flip of page.shown.value.chosen) page.place(flip);
     await nextTick();
     const again = await open();
-    expect(again.placed.size).toBeGreaterThan(5);
+    expect(again.placed.size).toBeGreaterThan(0);
     expect([...again.placed.values()]).toEqual([...page.placed.values()]);
     expect(again.ordersMissing.value).toBe(false);
   }

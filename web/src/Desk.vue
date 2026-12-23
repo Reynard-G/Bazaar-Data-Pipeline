@@ -19,7 +19,7 @@ import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, u
 const {
   plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
-  collect, cleared, startNewTrip, undoNewTrip, saveFailed,
+  collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
 useNarrowDetail("(max-width: 900px)");
@@ -202,6 +202,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
         <button v-if="cleared || placed.size || skipped.size || tripSales.length" type="button" class="link" @click="cleared ? undoNewTrip() : startNewTrip()">{{ cleared ? "Undo new trip" : "Start new trip" }}</button></span>
       <span v-if="toSell.length || tripSales.length">{{ toSell.length }} to sell<b v-if="undercutCount" class="warn">, {{ undercutCount }} undercut</b><template v-if="tripSales.length">, made {{ gain(made) }}</template></span>
       <span v-if="saveFailed" class="warn unsaved">Not saved. This browser blocks storage, so a reload loses your orders.</span>
+      <span v-if="ordersMissing" class="warn unsaved">Some saved orders may be missing here. Check your orders in game. <button type="button" class="link" @click="forgetMissing">I’ve checked</button></span>
       <span>{{ short(used) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
       <span class="wide">NPC limit {{ short(shown.npcSales) }} of {{ short(NPC_LIMIT) }}<HelpTip topic="npcLimit" /></span>
       <span class="wide">Expected profit assumes prices hold, so plan on less</span>
@@ -343,7 +344,7 @@ body { background: var(--chrome); }
   .status > span:not(.unsaved) { white-space: nowrap; }
   .status > span:last-child { border: 0; color: var(--soft); }
   .status b { font-weight: 600; }
-  .status .link { margin-left: 12px; }
+  .status .link { margin-left: 12px; white-space: nowrap; }
 
   @media (max-width: 1320px) { .grid .cost { display: none; } }
   @media (max-width: 1180px) {

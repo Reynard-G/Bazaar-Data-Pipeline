@@ -1,5 +1,6 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
 import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
+import { readSave, SAVE_VERSION, type Saved } from "./saved";
 
 export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "NPC only", profit: "Highest profit" };
 export const GROUPS: Record<Group, { title: string; text: string }> = {
@@ -282,23 +283,14 @@ const outbidCount = computed(() => [...placed.values()].filter(isOutbid).length)
 
 // Orders and settings stay in this browser, so a reload doesn't lose them.
 const SAVE_KEY = "bazaar-flip-planner", WEEK = 7 * DAY;
-/** Raise this when the shape below changes. Older saves are then ignored. */
-const SAVE_VERSION = 1;
-interface Saved {
-  version: number;
-  taken: number;
-  trip: Trip;
-  usualOnly: boolean;
-  /** Missing from saves made before the page asked. */
-  flipperLevel?: number;
-  approach: Approach | null;
-  skipped: string[];
-  placed: PlacedOrder[];
-  pinned: PlacedOrder[];
-  checkedPrices: [string, number][];
-  /** Missing from saves made before the page tracked selling. */
-  holdings?: Holding[];
-  sales?: Sale[];
+/** Holds a save that couldn't all be read, until the player has checked their orders in game. */
+const UNREAD_KEY = `${SAVE_KEY}-unread`;
+const ordersMissing = ref(false);
+let unread: string | null = null;
+function forgetMissing() {
+  unread = null;
+  localStorage.removeItem(UNREAD_KEY);
+  ordersMissing.value = false;
 }
 const saveFailed = ref(false);
 let lastSave: string | null = null;
@@ -314,6 +306,9 @@ function save() {
   const text = snapshot();
   if (text === lastSave) return;
   try {
+    // First, so that a save is never replaced without a copy.
+    if (unread !== null) localStorage.setItem(UNREAD_KEY, unread);
+    unread = null;
     localStorage.setItem(SAVE_KEY, text);
     lastSave = text;
     saveFailed.value = false;
@@ -322,22 +317,27 @@ function save() {
   }
 }
 function restore() {
-  let saved: Saved | null = null;
+  let text: string | null = null;
   try {
-    saved = JSON.parse(localStorage.getItem(SAVE_KEY) ?? "null");
+    text = localStorage.getItem(SAVE_KEY);
+    ordersMissing.value = localStorage.getItem(UNREAD_KEY) !== null;
   } catch {
-    // Storage is blocked or the save is unreadable, so start fresh.
+    // Storage is blocked, so start fresh.
   }
-  if (saved?.version !== SAVE_VERSION) return;
+  if (text === null) return;
+  const { saved, isComplete } = readSave(text);
+  unread = isComplete ? null : text;
+  if (!isComplete) ordersMissing.value = true;
+  if (!saved) return;
   // Buy orders expire in game after seven days.
   const open = (orders: PlacedOrder[]) => orders.filter((order) => time.value - order.placedAt < WEEK).map((order): [string, PlacedOrder] => [order.id, order]);
   Object.assign(trip, saved.trip);
   usualOnly.value = saved.usualOnly;
-  flipperLevel.value = saved.flipperLevel ?? 1;
+  flipperLevel.value = saved.flipperLevel;
   ownChoice.value = saved.approach;
   holdings.clear();
-  for (const unsold of saved.holdings ?? []) holdings.set(unsold.key, unsold);
-  sales.value = (saved.sales ?? []).filter((sale) => time.value - sale.soldAt < WEEK);
+  for (const unsold of saved.holdings) holdings.set(unsold.key, unsold);
+  sales.value = saved.sales.filter((sale) => time.value - sale.soldAt < WEEK);
   setOrders(open(saved.placed), saved.skipped);
   // The same prices bring back the same plan. Newer ones remake it around the placed orders.
   if (saved.taken !== market.value.taken) return;
@@ -356,7 +356,7 @@ if (typeof window !== "undefined")
 export const usePlanner = () => ({
   plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
-  collect, cleared, startNewTrip, undoNewTrip, saveFailed,
+  collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,
   pick: (key: string) => (pickedKey.value = key),
   askPrice: (key: string, asking: number) => change(key, { asking: Math.round(asking * 10) / 10 }),

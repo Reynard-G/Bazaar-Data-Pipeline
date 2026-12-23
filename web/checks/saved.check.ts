@@ -105,6 +105,15 @@ test("a save from another tab that can't be read leaves this tab's orders alone"
   await other.ready();
   await changeSave(other, { version: 0 });
   await says(planner.status, "1 of 21 placed", "Some saved orders may be missing");
+  // A good save replaces the bad one, so nothing is missing any more.
+  await changeSave(other, { version: 1 });
+  await neverSays(planner.status, "Some saved orders may be missing");
+  await changeSave(other, { version: 0 });
+  await planner.press("I’ve checked");
+  await planner.place("Essence Undead");
+  await planner.reload();
+  await says(planner.status, "2 of 21 placed");
+  await neverSays(planner.status, "Some saved orders may be missing");
 });
 
 test("the page says when the browser blocks saving", look, async ({ planner, problems }) => {
