@@ -9,8 +9,9 @@ beforeEach(() => {
 /** Opens the page afresh, as a reload would. */
 export async function open() {
   vi.resetModules();
-  const planner = await import("./usePlanner");
-  return { ...planner, ...planner.usePlanner() };
+  const planner = await import("./usePlanner"), preview = await import("./preview");
+  await planner.load(preview.fetchPrices);
+  return { ...preview, ...planner, ...planner.usePlanner() };
 }
 export type Page = Awaited<ReturnType<typeof open>>;
 export const changeSave = (change: (saved: any) => void) => {

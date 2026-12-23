@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { PopoverAnchor, PopoverArrow, PopoverContent, PopoverPortal, PopoverRoot } from "reka-ui";
 import { computed, ref, useId } from "vue";
-import { HELP, type Topic } from "../help";
+import { helpFor, type Topic } from "../help";
+import { quotes } from "../usePlanner";
 
 const props = defineProps<{ topic: Topic }>();
-const help = computed(() => HELP[props.topic]);
+const help = computed(() => helpFor(props.topic, quotes.value.fills));
 const button = ref<HTMLButtonElement | null>(null), hovered = ref(false), pinned = ref(false), id = useId();
 const open = computed({
   get: () => hovered.value || pinned.value,

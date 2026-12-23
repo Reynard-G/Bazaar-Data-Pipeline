@@ -33,7 +33,7 @@ export interface Market {
   /** The share of a sale left after tax, set by `taxed`. */
   kept: number;
   /** How past orders at 5% of trades filled, by hours away. `npc` is the buy order of an NPC flip. */
-  fills: { hours: number[]; averages: Legs; items: Record<string, Partial<Legs>> };
+  fills: { first_day: string; last_day: string; hours: number[]; averages: Legs; items: Record<string, Partial<Legs>> };
 }
 export interface Trip {
   /** Millions of coins. */
@@ -151,6 +151,8 @@ export interface Day {
 }
 
 export const NPC_LIMIT = 500e6;
+/** The most the game lets a player have on sell offers at once, in coins. */
+export const OFFER_LIMIT = 1e9;
 export const saleTax = (level: number, taxTimes: number) => (0.0125 - 0.00125 * level) * taxTimes;
 /** The market with prices after tax, for a player's Bazaar Flipper level (0 to 2). */
 export function taxed(market: Market, level: number): Market {
@@ -266,8 +268,8 @@ export function findItems(market: Market, trip: Trip): Item[] {
   const items = new Map<string, Item>();
   for (const quote of market.flips) {
     const pace = quote.exit === "npc" ? quote.sells : Math.min(quote.sells, quote.buys);
-    const npcRoom = quote.exit === "npc" ? NPC_LIMIT / quote.sell : Infinity;
-    const units = Math.floor(Math.min(pace * trip.hours * TRADE_SHARE, quote.cap, (trip.coins * 1e6) / quote.buy, npcRoom));
+    const room = (quote.exit === "npc" ? NPC_LIMIT : OFFER_LIMIT) / quote.sell;
+    const units = Math.floor(Math.min(pace * trip.hours * TRADE_SHARE, quote.cap, (trip.coins * 1e6) / quote.buy, room));
     if (units < 1) continue;
     const fall = quote.exit === "npc" ? 0 : usualDrop(market, quote.id, trip);
     const { id, name, buy, sells, buys, exit, sell, net, margin } = quote;
@@ -355,8 +357,10 @@ export interface Held {
   slots: number;
   coins: number;
   npcSales: number;
+  /** Coins of items on sell offers, or waiting to be listed. */
+  offers: number;
 }
-export function makePlan(approach: Approach, items: Item[], trip: Trip, { skipped = new Set(), placed = new Map(), usualOnly = false, held = { slots: 0, coins: 0, npcSales: 0 } }: Choices = {}): Plan {
+export function makePlan(approach: Approach, items: Item[], trip: Trip, { skipped = new Set(), placed = new Map(), usualOnly = false, held = { slots: 0, coins: 0, npcSales: 0, offers: 0 } }: Choices = {}): Plan {
   const key = RANKED_BY[approach];
   const score = (sale: ExitTerms) => sale[key] ?? -Infinity;
   const ready: Flip[] = [], left: Flip[] = [];
@@ -383,24 +387,26 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
     // Placed orders already hold their coins, slots and NPC allowance.
     const chosen: Flip[] = [...placed.values()], rest: Flip[] = [];
     let coins = trip.coins * 1e6 - held.coins - sum(chosen, "cost");
-    let npcRoom = NPC_LIMIT - held.npcSales - chosen.reduce((total, flip) => total + (flip.exit === "npc" ? flip.units * flip.sell : 0), 0);
+    const sales = (exit: Exit) => chosen.reduce((total, flip) => total + (flip.exit === exit ? flip.units * flip.sell : 0), 0);
+    // Coins of sales each exit still has room for.
+    const room = { npc: NPC_LIMIT - held.npcSales - sales("npc"), offer: OFFER_LIMIT - held.offers - sales("offer") };
     for (const flip of [...ready].sort((a, b) => rank(b) - rank(a))) {
       const affordable = Math.floor(coins / flip.buy);
-      const units = Math.floor(Math.min(flip.units, affordable, flip.exit === "npc" ? npcRoom / flip.sell : Infinity));
+      const units = Math.floor(Math.min(flip.units, affordable, room[flip.exit] / flip.sell));
       const why =
         score(flip) < floor ? "Makes very little"
         : chosen.length + held.slots >= trip.slots ? "No order slot left"
-        : units < Math.max(1, flip.units * 0.25) ? (units === affordable ? "Not enough coins left" : "Daily NPC limit used up")
+        : units < Math.max(1, flip.units * 0.25) ? (units === affordable ? "Not enough coins left" : flip.exit === "npc" ? "Daily NPC limit used up" : "1B sell offer limit used up")
         : null;
       if (why) {
         rest.push({ ...flip, why });
         continue;
       }
       coins -= units * flip.buy;
-      if (flip.exit === "npc") npcRoom -= units * flip.sell;
+      room[flip.exit] -= units * flip.sell;
       chosen.push({ ...atPrice({ ...flip, units }, flip.buy), group: "buy", why: buyReason(flip) });
     }
-    return { chosen, rest, npcSales: NPC_LIMIT - npcRoom };
+    return { chosen, rest, npcSales: NPC_LIMIT - room.npc };
   };
   // shortcut: tries a few greedy orders, from most profit per coin to most profit per slot, and keeps the best. Use a solver if it leaves much behind
   const ranks = [(flip: Flip) => score(flip) / flip.cost, ...[0, 0.01, 0.02, 0.04, 0.07, 0.1].map((toll) => (flip: Flip) => score(flip) - toll * flip.cost)];

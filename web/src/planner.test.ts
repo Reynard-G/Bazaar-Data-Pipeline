@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
-import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, taxed, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
+import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, OFFER_LIMIT, taxed, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
 import moves from "./preview-moves.json";
 
 const market = taxed({ ...frozen, fills, taxTimes: 1 } as unknown as Market, 1);
@@ -30,7 +30,7 @@ function exampleMarket(items: Record<string, Example>): Market {
     history: each(({ past = 100 }) => dates.map(() => past)),
     asks: each(({ sell, pastSell = sell }) => dates.map(() => pastSell)),
     book: each(({ sell }) => [[[99.9, 500]], [[sell + 0.1, 500]]]),
-    fills: { hours: [0.5, 48], averages: { buy: always(0.7), sell: always(0.6), npc: always(0.8) }, items: each(({ bought = 0.8, sold = 0.5 }) => ({ buy: always(bought), sell: always(sold), npc: always(bought) })) },
+    fills: { first_day: dates[0]!, last_day: dates.at(-1)!, hours: [0.5, 48], averages: { buy: always(0.7), sell: always(0.6), npc: always(0.8) }, items: each(({ bought = 0.8, sold = 0.5 }) => ({ buy: always(bought), sell: always(sold), npc: always(bought) })) },
   };
 }
 const find = (approach: Approach, from: Market, trip: (typeof trips)[number], id: string) => {
@@ -39,13 +39,14 @@ const find = (approach: Approach, from: Market, trip: (typeof trips)[number], id
 };
 const small = { coins: 1000, slots: 21, hours: 10 };
 
-test.each(trips)("every plan respects coins, slots and the NPC limit: %o", (trip) => {
+test.each(trips)("every plan respects coins, slots and the game’s limits: %o", (trip) => {
   const items = findItems(market, trip);
   for (const approach of approaches) {
     const plan = makePlan(approach, items, trip);
     expect(plan.cost).toBeLessThanOrEqual(trip.coins * 1e6);
     expect(plan.chosen.length).toBeLessThanOrEqual(trip.slots);
     expect(plan.npcSales).toBeLessThanOrEqual(NPC_LIMIT);
+    expect(plan.chosen.reduce((total, flip) => total + (flip.exit === "offer" ? flip.units * flip.sell : 0), 0)).toBeLessThanOrEqual(OFFER_LIMIT);
     expect(plan.chosen.length + plan.rest.length).toBe(items.length);
     // One row per item, even when it could sell both ways.
     expect(new Set([...plan.chosen, ...plan.rest].map((flip) => flip.id)).size).toBe(items.length);
@@ -256,7 +257,7 @@ test("an NPC takes no tax and no more than today's limit allows", () => {
 });
 
 test("a plan leaves room for unsold items", () => {
-  const trip = trips[0]!, items = findItems(market, trip), held = { slots: 5, coins: 400e6, npcSales: 450e6 };
+  const trip = trips[0]!, items = findItems(market, trip), held = { slots: 5, coins: 400e6, npcSales: 450e6, offers: 0 };
   const plan = makePlan("steady", items, trip, { held });
   expect(plan.chosen.length).toBeLessThanOrEqual(trip.slots - 5);
   expect(plan.cost).toBeLessThanOrEqual(600e6);
@@ -295,4 +296,13 @@ test("an item that has left the market still sells to an NPC, or at a price the 
   const { book: { [krakenOrder().id]: _, ...book } } = market, gone = { ...market, book };
   expect(waysToSell(gone, holdingOf(krakenOrder()), 10, 500e6)).toEqual([]);
   expect(waysToSell(gone, holdingOf(krakenOrder(), { asking: 200000 }), 10, 500e6)).toMatchObject([{ way: "offer", price: 200000, expected: null }]);
+});
+
+test("sell offers stop at 1B coins of items, counting those already held", () => {
+  const example = exampleMarket({ first: { sell: 130 }, second: { sell: 125 } }), trip = { coins: 100000, slots: 21, hours: 10 };
+  // 500 units of each list for 65,000 and 62,500 coins.
+  const plan = (offers: number) => makePlan("profit", findItems(example, trip), trip, { held: { slots: 0, coins: 0, npcSales: 0, offers } });
+  expect(plan(OFFER_LIMIT - 127500).chosen.map((flip) => flip.units)).toEqual([500, 500]);
+  expect(plan(OFFER_LIMIT - 65000 - 31250).chosen.map((flip) => [flip.id, flip.units])).toEqual([["first", 500], ["second", 250]]);
+  expect(plan(OFFER_LIMIT - 65000).rest).toMatchObject([{ id: "second", why: "1B sell offer limit used up" }]);
 });

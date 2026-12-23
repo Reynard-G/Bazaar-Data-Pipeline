@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { nextTick } from "vue";
 import { changeSave, open, type Page } from "./testPage";
 
@@ -14,6 +14,8 @@ function hold(page: Page, name: string, units?: number) {
   page.collect(id, units);
   return [...page.holdings.keys()].at(-1)!;
 }
+/** What a new sell offer would ask, one step under the lowest. */
+const stepUnder = (page: Page, id: string) => Math.round(page.market.value.book[id]![1][0]![0] * 10 - 1) / 10;
 const lowest = (page: Page, key: string) => page.market.value.book[page.holdings.get(key)!.order.id]![1][0]![0];
 
 test("collected units wait to be sold, holding their coins and the slot a sell offer needs", async () => {
@@ -24,14 +26,14 @@ test("collected units wait to be sold, holding their coins and the slot a sell o
   expect(page.placed.size).toBe(0);
   expect([...page.holdings.values()]).toMatchObject([{ units: got, way: "offer", listedAt: null, order: { id: order.id, buy: order.buy } }]);
   expect(page.shown.value.chosen).toHaveLength(2);
-  expect(page.held.value).toEqual({ slots: 1, coins: got * order.buy, npcSales: 0 });
+  expect(page.held.value).toEqual({ slots: 1, coins: got * order.buy, npcSales: 0, offers: got * stepUnder(page, order.id) });
 });
 
 test("an order that got nothing frees everything", async () => {
   const page = await open(), order = placeNamed(page, "Shard Kraken");
   page.collect(order.id, 0);
   expect([page.placed.size, page.holdings.size]).toEqual([0, 0]);
-  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: 0 });
+  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: 0, offers: 0 });
 });
 
 test("collecting moves through the placed orders, then on to selling", async () => {
@@ -49,9 +51,9 @@ test("collecting moves through the placed orders, then on to selling", async () 
 
 test("today's NPC sales use up the limit until midnight UTC", async () => {
   const page = await open(), key = hold(page, "Enchanted Ancient Claw"), { order, units } = page.holdings.get(key)!;
-  expect(page.held.value).toEqual({ slots: 0, coins: units * order.buy, npcSales: units * order.sell });
+  expect(page.held.value).toEqual({ slots: 0, coins: units * order.buy, npcSales: units * order.sell, offers: 0 });
   page.sell(key);
-  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: units * order.sell });
+  expect(page.held.value).toEqual({ slots: 0, coins: 0, npcSales: units * order.sell, offers: 0 });
   // Example prices are from 01:21 UTC, so a day away crosses into the next limit.
   page.trip.hours = 24;
   expect(page.held.value.npcSales).toBe(0);
@@ -166,7 +168,7 @@ test("a tax change reaches placed orders and unsold items, and the level is reme
   expect(offer().each).toBeGreaterThan(before);
   expect(shown().expected!).toBeGreaterThan(order.expected!);
   page.moment.value = "derpy";
-  await nextTick();
+  await vi.waitUntil(() => page.market.value.taxTimes === 4);
   expect(shown().net).toBeCloseTo(order.sell * 0.96, 6);
   expect(shown().buy).toBe(order.buy);
   await nextTick();

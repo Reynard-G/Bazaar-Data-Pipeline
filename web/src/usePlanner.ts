@@ -1,8 +1,5 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
-import fills from "./fills.json";
-import frozen from "./frozen.json";
-import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, movedMarket, NPC_LIMIT, npcPrice, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
-import moves from "./preview-moves.json";
+import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
 
 export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "NPC only", profit: "Highest profit" };
 export const GROUPS: Record<Group, { title: string; text: string }> = {
@@ -12,30 +9,66 @@ export const GROUPS: Record<Group, { title: string; text: string }> = {
 };
 export type SortKey = "name" | "buy" | "sell" | "units" | "likely" | "cost" | "margin" | "expected";
 
+const MINUTE = 6e4, DAY = 864e5;
+/** Prices, and the server's time when it sent them. */
+export interface Answer {
+  market: Market;
+  now: number;
+}
+const nothingYet: Market = { taken: 0, dates: [], flips: [], history: {}, asks: {}, book: {}, taxTimes: 1, kept: 1, fills: { first_day: "", last_day: "", hours: [], averages: { buy: noFill(), sell: noFill(), npc: noFill() }, items: {} } };
+function noFill() {
+  return { nothing: [], everything: [], share: [] };
+}
+
 // Prices. The page holds the market it loaded until the player asks for a newer one.
-const loaded = { ...frozen, fills, taxTimes: 1 } as unknown as Market, newer = movedMarket(loaded, moves, 20), MINUTE = 6e4, DAY = 864e5;
-export const quotes = shallowRef<Market>(loaded);
+export const status = ref<"loading" | "ready" | "failed">("loading");
+export const quotes = shallowRef<Market>(nothingYet);
+const newer = shallowRef<Market | null>(null);
 /** The player's Bazaar Flipper level, which lowers the sale tax. */
 export const flipperLevel = ref(1);
 export const market = computed(() => taxed(quotes.value, flipperLevel.value));
 const previous = shallowRef<Market | null>(null);
-/** Preview only: which moment of a session to show. Live data replaces this with a clock and a connection state. */
-export const moment = ref<"loaded" | "later" | "stopped" | "derpy">("loaded");
-const time = computed(() => (moment.value === "later" || moment.value === "stopped" ? newer.taken : loaded.taken) + 1e4);
+// Runs from the server's time, because a wrong clock on the player's computer would show wrong ages.
+const time = ref(0);
+let serverAhead = 0;
+const tick = () => (time.value = Date.now() + serverAhead);
+setInterval(tick, 5000);
+function setClock(now: number) {
+  serverAhead = now - Date.now();
+  tick();
+}
 const priceAge = computed(() => time.value - market.value.taken);
 // After 5 minutes, 27% of top buy orders had been outbid, on average over 2026-12-01 to 14.
 const pricesAreOld = computed(() => priceAge.value >= 5 * MINUTE);
 const age = computed(() => (priceAge.value < MINUTE ? "just now" : `${Math.round(priceAge.value / MINUTE)} min ago`));
-const canUpdate = computed(() => moment.value === "later" && quotes.value !== newer);
+const canUpdate = computed(() => newer.value !== null);
 function updatePrices() {
   previous.value = quotes.value;
   checkedPrices.clear();
-  quotes.value = newer;
+  quotes.value = newer.value!;
+  newer.value = null;
 }
-watch(moment, () => {
-  previous.value = null;
-  quotes.value = moment.value === "derpy" ? { ...loaded, taxTimes: 4 } : loaded;
-});
+/** Prices that arrive while the page is open wait until the player asks for them. */
+export function receive({ market, now }: Answer) {
+  setClock(now);
+  if (market.taken > (newer.value ?? quotes.value).taken) newer.value = market;
+}
+/** Opens the page on the prices it fetches, or shows why it can't. */
+export async function load(fetchPrices: () => Promise<Answer>) {
+  if (status.value === "failed") status.value = "loading";
+  try {
+    const { market, now } = await fetchPrices(), isFirst = quotes.value === nothingYet;
+    if (!market.flips.length) throw new Error("The server sent no items");
+    setClock(now);
+    previous.value = newer.value = null;
+    quotes.value = market;
+    if (isFirst) restore();
+    status.value = "ready";
+  } catch (error) {
+    console.warn("Couldn’t load prices.", error);
+    status.value = "failed";
+  }
+}
 
 export const trip = reactive<Trip>({ coins: 1000, slots: 21, hours: 10 });
 export const usualOnly = ref(false);
@@ -54,7 +87,7 @@ const sales = shallowRef<Sale[]>([]);
 
 // Placed orders the plan works around. Placing one must not reshuffle the rest, so this only catches up when something else remakes the plan.
 const pinned = shallowRef(new Map<string, PlacedOrder>());
-const held = shallowRef<Held>({ slots: 0, coins: 0, npcSales: 0 });
+const held = shallowRef<Held>({ slots: 0, coins: 0, npcSales: 0, offers: 0 });
 function remakePlan() {
   pinned.value = new Map([...placed].map(([id, order]) => [id, atTax(order, market.value.kept)]));
   held.value = whatIsHeld();
@@ -70,6 +103,7 @@ function whatIsHeld(): Held {
   return {
     slots: unsold.filter((holding) => holding.way === "offer").length,
     coins: total((holding) => holding.units * holding.order.buy),
+    offers: total((holding) => (holding.way === "offer" ? holding.units * (holding.asking ?? firstOffer(market.value, holding.order.id) ?? holding.order.sell) : 0)),
     // The plan's own NPC sales happen when the player is back, which may be a new day.
     npcSales: isToday(time.value + trip.hours * 36e5) ? npcSalesToday() + total((holding) => (holding.way === "npc" ? holding.units * (npcPrice(market.value, holding.order) ?? 0) : 0)) : 0,
   };
@@ -310,12 +344,11 @@ function restore() {
   pinned.value = new Map(open(saved.pinned));
   for (const [id, buy] of saved.checkedPrices) checkedPrices.set(id, buy);
 }
-restore();
 watch([market, trip, usualOnly, flipperLevel, ownChoice, skipped, placed, pinned, checkedPrices, holdings, sales], save, { deep: true });
 // Follow changes made in another tab, or the two would overwrite each other's orders.
 if (typeof window !== "undefined")
   addEventListener("storage", (event) => {
-    if (event.key !== SAVE_KEY) return;
+    if (event.key !== SAVE_KEY || quotes.value === nothingYet) return;
     restore();
     lastSave = snapshot();
   });
