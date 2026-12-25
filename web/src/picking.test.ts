@@ -61,3 +61,21 @@ test("a price typed for an item outside the plan is the one it is placed at", as
   page.place(page.shown.value.rest.find((flip) => flip.id === id)!);
   expect(page.placed.get(id)!.buy).toBeCloseTo(buy + 5, 5);
 });
+
+test("only placed and unsold orders use coins, and only today's sales use the NPC limit", async () => {
+  const page = await open(), order = page.shown.value.chosen.find((flip) => flip.exit === "npc")!;
+  const used = () => [page.usedCoins.value, page.npcSoldToday.value];
+  expect(used()).toEqual([0, 0]);
+  page.place(order);
+  expect(used()).toEqual([order.cost, 0]);
+  page.collect(order.id);
+  expect(used()).toEqual([order.cost, 0]);
+  page.sell([...page.holdings.keys()][0]!);
+  expect(used()).toEqual([0, order.units * order.sell]);
+});
+
+test("skipping an item stays on it", async () => {
+  const page = await open(), { id } = page.shown.value.chosen[2]!;
+  page.toggleSkipped(id);
+  expect(page.current.value!.id).toBe(id);
+});

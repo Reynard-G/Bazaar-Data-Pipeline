@@ -98,7 +98,7 @@ watch([market, trip, skipped, usualOnly, ownChoice], remakePlan, { deep: true, f
 // The NPC limit starts over at midnight UTC.
 const isToday = (at: number) => Math.floor(at / DAY) === Math.floor(time.value / DAY);
 const npcReset = computed(() => (Math.floor(time.value / DAY) + 1) * DAY);
-const npcSalesToday = () => sales.value.reduce((total, sale) => total + (sale.way === "npc" && isToday(sale.soldAt) ? sale.units * sale.each : 0), 0);
+const npcSoldToday = computed(() => sales.value.reduce((total, sale) => total + (sale.way === "npc" && isToday(sale.soldAt) ? sale.units * sale.each : 0), 0));
 function whatIsHeld(): Held {
   const unsold = [...holdings.values()], total = (value: (holding: Holding) => number) => unsold.reduce((sum, holding) => sum + value(holding), 0);
   return {
@@ -124,6 +124,8 @@ const plans = computed(() =>
 );
 const atTypedPrice = (flip: Flip) => (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip);
 const room = computed(() => roomLeft(trip, held.value, [...placed.values()]));
+/** Coins in placed orders and unsold items. */
+const usedCoins = computed(() => [...placed.values()].reduce((total, order) => total + order.cost, held.value.coins));
 /** Whether an item outside the plan can be placed beside the orders already placed. The plan gives way to it. */
 const fits = (flip: Flip) => room.value.slots > 0 && unitsThatFit(flip, room.value) >= 1;
 const sizedToFit = (flip: Flip) => (fits(flip) ? atPrice({ ...flip, units: unitsThatFit(flip, room.value) }, flip.buy) : flip);
@@ -162,7 +164,6 @@ const groups = computed(() =>
 );
 const sortBy = (key: SortKey) => (sortKey.value = sortKey.value === key ? null : key);
 
-const neighbour = (id: string, by: number) => shown.value.chosen[shown.value.chosen.findIndex((flip) => flip.id === id) + by]?.id;
 function place(flip: Flip) {
   const wasInPlan = shown.value.chosen.some((other) => other.id === flip.id);
   placed.set(flip.id, { ...flip, group: "buy", why: buyReason(flip), placedAt: time.value });
@@ -196,7 +197,7 @@ const listed = computed(() => [...holdings.values()].filter((holding) => holding
 const toSell = computed(() => [...ready.value, ...listed.value]);
 const pickedHolding = computed(() => holdings.get(pickedKey.value ?? "") ?? null);
 const holding = computed(() => pickedHolding.value ?? toSell.value[0] ?? null);
-const routesOf = (from: Holding) => waysToSell(market.value, from, NPC_LIMIT - npcSalesToday());
+const routesOf = (from: Holding) => waysToSell(market.value, from, NPC_LIMIT - npcSoldToday.value);
 const routes = computed(() => (holding.value ? routesOf(holding.value) : []));
 const routeOf = (from: Holding) => routesOf(from).find((route) => route.way === from.way) ?? null;
 const isUndercut = ({ order, asking, listedAt }: Holding) => listedAt !== null && (lowestOffer(market.value, order.id) ?? Infinity) < asking!;
@@ -282,10 +283,8 @@ function replace(flip: Flip) {
   placed.set(flip.id, { ...atPrice({ ...flip, listed }, listed), placedAt: time.value });
 }
 function toggleSkipped(id: string) {
-  if (skipped.delete(id)) return;
-  const following = neighbour(id, 1) ?? neighbour(id, -1) ?? null;
-  skipped.add(id);
-  pickedId.value = following;
+  if (!skipped.delete(id)) skipped.add(id);
+  pickedId.value = id;
 }
 const outbidCount = computed(() => [...placed.values()].filter(isOutbid).length);
 
@@ -362,7 +361,7 @@ if (typeof window !== "undefined")
   });
 
 export const usePlanner = () => ({
-  plans, best, shown, approach, picked, current, inPlan, fits, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
+  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,

@@ -17,7 +17,7 @@ import { about, clock, gain, moved, NPC_LIMIT, NPC_LIMIT_USED, percent, price, s
 import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
-  plans, best, shown, approach, picked, current, inPlan, fits, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
+  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
   limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
@@ -30,8 +30,7 @@ const columns: { key: SortKey | "to" | "trail"; label: string; help?: Topic }[] 
   { key: "expected", label: "Expected profit", help: "expected" },
 ];
 const unestimated = computed(() => shown.value.chosen.filter((flip) => flip.expected === null).length);
-const used = computed(() => shown.value.cost + held.value.coins);
-const overspent = computed(() => used.value - trip.coins * 1e6);
+const overspent = computed(() => usedCoins.value - trip.coins * 1e6);
 const keptSlots = computed(() => (held.value.slots ? ` ${held.value.slots} of your ${trip.slots} slots ${held.value.slots === 1 ? "is" : "are"} kept for sell offers.` : ""));
 /** How many units the player got from the placed order on screen. */
 const got = ref(0);
@@ -213,8 +212,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
       <span v-if="toSell.length || tripSales.length">{{ toSell.length }} to sell<b v-if="undercutCount" class="warn">, {{ undercutCount }} undercut</b><template v-if="tripSales.length">, made {{ gain(made) }}</template></span>
       <span v-if="saveFailed" class="warn unsaved">Not saved. This browser blocks storage, so a reload loses your orders.</span>
       <span v-if="ordersMissing" class="warn unsaved">Some saved orders may be missing here. Check your orders in game. <button type="button" class="link" @click="forgetMissing">I’ve checked</button></span>
-      <span>{{ short(used) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
-      <span class="wide">NPC limit {{ short(shown.npcSales) }} of {{ short(NPC_LIMIT) }}<HelpTip topic="npcLimit" /></span>
+      <span>{{ short(usedCoins) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
+      <span class="wide">Sold to NPCs today {{ short(npcSoldToday) }} of {{ short(NPC_LIMIT) }}<HelpTip topic="npcLimit" /></span>
       <span class="wide">Expected profit assumes prices hold, so plan on less</span>
     </footer>
   </div>

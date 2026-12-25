@@ -75,7 +75,8 @@ test("selling to an NPC in parts, with undo", look, async ({ planner }) => {
   await planner.open("Enchanted Ancient Claw", "Sell");
   await planner.press("Sold 6,297");
   await planner.back();
-  await says(planner.status, "1 to sell, made +30.3M");
+  await says(planner.status, "1 to sell, made +30.3M", "30.8M of 1.00B used");
+  if (!planner.isPhone) await says(planner.status, "Sold to NPCs today 361.5M of 500.0M");
   await says(sellList(planner), "Sold 2 You made +30.3M");
   await planner.page.getByRole("button", { name: "Undo selling Enchanted Ancient Claw" }).first().click();
   await says(planner.status, "2 to sell");

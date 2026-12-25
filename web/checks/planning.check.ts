@@ -2,6 +2,7 @@ import type { Locator } from "@playwright/test";
 import { expect, look, neverSays, says, test } from "./planner";
 
 test("the list compares the approaches and shows likely results", look, async ({ planner }) => {
+  await says(planner.status, "0 of 1.00B used");
   await says(planner.approaches, "Balanced (recommended) +42.3M", "NPC only +29.9M", "Highest profit +62.8M");
   const heads = planner.page.locator(".grid thead");
   await says(heads, "Likely to get", "Expected profit");
