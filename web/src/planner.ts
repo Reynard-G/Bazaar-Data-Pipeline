@@ -148,6 +148,7 @@ export interface Day {
 }
 
 export const NPC_LIMIT = 500e6;
+export const NPC_LIMIT_USED = "Daily NPC limit used up";
 /** The most the game lets a player have on sell offers at once, in coins. */
 export const OFFER_LIMIT = 1e9;
 export const saleTax = (level: number, taxTimes: number) => (0.0125 - 0.00125 * level) * taxTimes;
@@ -404,7 +405,7 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
       const why =
         score(flip) < floor ? "Makes very little"
         : chosen.length + held.slots >= trip.slots ? "No order slot left"
-        : units < Math.max(1, flip.units * 0.25) ? (units === affordable ? "Not enough coins left" : flip.exit === "npc" ? "Daily NPC limit used up" : "1B sell offer limit used up")
+        : units < Math.max(1, flip.units * 0.25) ? (units === affordable ? "Not enough coins left" : flip.exit === "npc" ? NPC_LIMIT_USED : "1B sell offer limit used up")
         : null;
       if (why) {
         rest.push({ ...flip, why });

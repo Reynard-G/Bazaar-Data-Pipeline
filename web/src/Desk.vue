@@ -13,7 +13,7 @@ import SellList from "./components/SellList.vue";
 import SellPanel from "./components/SellPanel.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
-import { about, clock, gain, moved, NPC_LIMIT, percent, price, saleTax, short, unusualPrice, whole, wholePercent, type Flip, type Group } from "./planner";
+import { about, clock, gain, moved, NPC_LIMIT, NPC_LIMIT_USED, percent, price, saleTax, short, unusualPrice, whole, wholePercent, type Flip, type Group } from "./planner";
 import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
@@ -55,6 +55,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
   if (isOutbid(flip)) return { text: `Outbid, top order is ${price(topBuy(flip.id))}`, warn: true };
   if (placed.has(flip.id)) return { text: `Placed at ${price(flip.buy)}` };
   if (isOverLimit(flip)) return { text: "Over the price limit", warn: true };
+  // Most of a group can share this reason, so the heading says it once.
+  if (flip.why === NPC_LIMIT_USED) return { text: "" };
   if (flip.group !== "buy") return { text: flip.why };
   if (flip.expected === null) return { text: "No estimate at this price" };
   const loses = flip.low !== null && flip.low <= 0, mayGetNothing = flip.nothing >= 0.2 && `${wholePercent(flip.nothing)} chance of nothing`;
@@ -107,7 +109,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 <th scope="col" class="note"><span>Note</span></th>
               </tr></thead>
               <tbody v-for="group in groups" :key="group.id">
-                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}{{ group.id === "buy" && keptSlots ? `.${keptSlots}` : "" }}</span></th></tr>
+                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}{{ group.flips.some((flip) => flip.why === NPC_LIMIT_USED) ? ". The daily NPC limit is used up, so no more NPC sales fit." : "" }}{{ group.id === "buy" && keptSlots ? `.${keptSlots}` : "" }}</span></th></tr>
                 <template v-if="!folded.has(group.id)">
                   <tr v-for="flip in group.flips" :key="flip.id" class="row" :aria-selected="flip.id === current?.id" @click="pickedId = flip.id">
                     <td class="tick"><span :class="{ placed: placed.has(flip.id) }">✓</span></td>

@@ -118,6 +118,13 @@ test("notes name each risk, and items that moved 20% are left alone", look, asyn
   await says(warning, "earned less after a rise");
 });
 
+test("a full NPC limit is said once, not on every row", look, async ({ planner }) => {
+  await expect(planner.page.locator(".grid tr.group", { hasText: "Next in line" })).toContainText("The daily NPC limit is used up, so no more NPC sales fit.");
+  await expect(planner.row("Fine Topaz Gemstone")).toBeVisible();
+  await neverSays(planner.page.locator(".grid"), "Daily NPC limit used up");
+  await planner.expectGoodLook();
+});
+
 test("the list still fits after updating prices", look, async ({ planner }) => {
   await planner.updatePrices();
   await planner.expectGoodLook();
