@@ -143,11 +143,23 @@ test("any item can be placed, and the plan fits around it", look, async ({ plann
   await neverSays(planner.page.locator(".grid"), "fit if you skip others");
 });
 
+test("fewer units can be typed before placing an order", look, async ({ planner }) => {
+  await planner.open("Enchanted Ancient Claw");
+  await planner.enter("Units", 1000);
+  await says(planner.order, "The plan suggests 11,297", "29.3M", "about 620 (62%)");
+  await planner.expectGoodLook();
+  await planner.press("I placed this");
+  await says(planner.status, "29.3M of 1.00B used");
+  await planner.back();
+  await expect(planner.row("Enchanted Ancient Claw").locator(".units")).toHaveText("1,000");
+});
+
 test("an item with no room left says so", look, async ({ planner }) => {
   await planner.enter("Order slots", 1);
   await planner.place("Enchanted Cactus Green");
   await planner.open("Fine Topaz Gemstone");
   await says(planner.order, "There’s no room for this");
+  await neverSays(planner.order, "The most that fits");
   await expect(planner.page.getByRole("button", { name: "I placed this" })).toHaveCount(0);
   await planner.expectGoodLook();
 });

@@ -14,6 +14,7 @@ export interface Saved {
   placed: PlacedOrder[];
   pinned: PlacedOrder[];
   checkedPrices: [string, number][];
+  checkedUnits: [string, number][];
   holdings: Holding[];
   sales: Sale[];
 }
@@ -49,7 +50,7 @@ export function readSave(text: string): { saved: Saved | null; isComplete: boole
       taken: isComplete && pinned.length === raw.pinned?.length ? (raw.taken ?? null) : null,
       trip: Object.fromEntries(Object.entries(trip).filter(([, value]) => isNumber(value))),
       usualOnly: raw.usualOnly !== false || oldTripLength !== undefined, flipperLevel: raw.flipperLevel ?? 1, approach: raw.approach ?? null,
-      skipped: list(raw.skipped), checkedPrices: list(raw.checkedPrices),
+      skipped: list(raw.skipped), checkedPrices: list(raw.checkedPrices), checkedUnits: list(raw.checkedUnits),
     },
   };
 }

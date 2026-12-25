@@ -1,9 +1,10 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { nextTick } from "vue";
 import { NPC_LIMIT, NPC_LIMIT_USED } from "./planner";
 import { open, type Page } from "./testPage";
 
 const ids = (page: Page) => page.shown.value.chosen.map((flip) => flip.id);
+const inList = (page: Page) => [...page.shown.value.chosen, ...page.shown.value.rest];
 const outside = (page: Page) => page.shown.value.rest.find((flip) => flip.why === NPC_LIMIT_USED)!;
 
 test("placing an order from the plan stays on it and leaves the others alone", async () => {
@@ -78,4 +79,44 @@ test("skipping an item stays on it", async () => {
   const page = await open(), { id } = page.shown.value.chosen[2]!;
   page.toggleSkipped(id);
   expect(page.current.value!.id).toBe(id);
+});
+
+test("typing fewer units changes that order only, and it is placed at that size", async () => {
+  const page = await open(), order = page.shown.value.chosen[0]!, others = () => page.shown.value.chosen.slice(1).map((flip) => [flip.id, flip.units]), before = others();
+  const now = () => page.shown.value.chosen.find((flip) => flip.id === order.id)!;
+  page.checkUnits(order, 1000);
+  expect(now()).toMatchObject({ units: 1000, cost: 1000 * order.buy });
+  expect(now().expected).toBeCloseTo((order.expected! * 1000) / order.units, 3);
+  expect(page.suggestedUnits(now())).toBe(order.units);
+  await nextTick();
+  expect((await open()).shown.value.chosen.find((flip) => flip.id === order.id)!.units).toBe(1000);
+  page.place(now());
+  expect(page.placed.get(order.id)!.units).toBe(1000);
+  expect(page.usedCoins.value).toBeCloseTo(1000 * order.buy, 3);
+  expect(others()).toEqual(before);
+  page.undoPlaced(order.id);
+  expect(now().units).toBe(order.units);
+});
+
+test("units stay within a day's order size and what is left", async () => {
+  const page = await open(), order = page.shown.value.chosen[0]!, now = () => inList(page).find((flip) => flip.id === order.id)!;
+  page.checkUnits(order, 1e9);
+  expect(now().units).toBe(page.mostUnits(order));
+  expect(now().cost).toBeLessThanOrEqual(page.trip.coins * 1e6);
+  page.place(now());
+  // It took more than the plan gave it, so the others make way.
+  expect(page.shown.value.npcSales).toBeLessThanOrEqual(NPC_LIMIT);
+  expect(page.shown.value.cost).toBeLessThanOrEqual(page.trip.coins * 1e6);
+});
+
+test("typed units also work outside the plan, and outlast a price update", async () => {
+  const page = await open(), { id } = outside(page), now = () => inList(page).find((flip) => flip.id === id)!;
+  page.checkUnits(now(), 50);
+  page.checkPrice(now(), now().buy + 1);
+  page.moment.value = "later";
+  await vi.waitUntil(() => page.canUpdate.value);
+  page.updatePrices();
+  expect(now().units).toBe(50);
+  page.place(now());
+  expect(page.placed.get(id)!.units).toBe(50);
 });

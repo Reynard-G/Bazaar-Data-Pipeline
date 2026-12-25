@@ -82,6 +82,8 @@ export const sortKey = ref<SortKey | null>(null);
 const placed = reactive(new Map<string, PlacedOrder>());
 const skipped = reactive(new Set<string>());
 const checkedPrices = reactive(new Map<string, number>());
+/** How many units the player typed for orders not placed yet. */
+const checkedUnits = reactive(new Map<string, number>());
 const ownChoice = ref<Approach | null>(null);
 const holdings = reactive(new Map<string, Holding>());
 const sales = shallowRef<Sale[]>([]);
@@ -118,12 +120,20 @@ const madePlans = computed(() => {
 const plans = computed(() =>
   madePlans.value.map((plan) => withTotals({
     ...plan,
-    chosen: plan.chosen.map((flip) => (placed.has(flip.id) ? atTax(placed.get(flip.id)!, market.value.kept) : atTypedPrice(flip))),
-    rest: plan.rest.map((flip) => sizedToFit(atTypedPrice(flip))),
+    chosen: plan.chosen.map((flip) => (placed.has(flip.id) ? atTax(placed.get(flip.id)!, market.value.kept) : atTypedUnits(atTypedPrice(flip)))),
+    rest: plan.rest.map((flip) => atTypedUnits(sizedToFit(atTypedPrice(flip)))),
   })),
 );
 const atTypedPrice = (flip: Flip) => (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip);
 const room = computed(() => roomLeft(trip, held.value, [...placed.values()]));
+/** The most units the estimates cover and placed orders leave room for. */
+function mostUnits(flip: Flip) {
+  const units = flip.exits.find((sale) => sale.exit === flip.exit)?.units ?? flip.units;
+  return Math.max(1, unitsThatFit({ ...flip, units }, room.value));
+}
+const atTypedUnits = (flip: Flip) => (checkedUnits.has(flip.id) ? atPrice({ ...flip, units: Math.min(checkedUnits.get(flip.id)!, mostUnits(flip)) }, flip.buy) : flip);
+const madePlan = computed(() => madePlans.value.find((plan) => plan.approach === shown.value.approach)!);
+const suggestedUnits = (flip: Flip) => madePlan.value.chosen.find((other) => other.id === flip.id)?.units ?? mostUnits(flip);
 /** Coins in placed orders and unsold items. */
 const usedCoins = computed(() => [...placed.values()].reduce((total, order) => total + order.cost, held.value.coins));
 /** Whether an item outside the plan can be placed beside the orders already placed. The plan gives way to it. */
@@ -154,6 +164,10 @@ function checkPrice(flip: Flip, buy: number) {
   checkedPrices.set(flip.id, Math.round(buy * 10) / 10);
 }
 
+function checkUnits(flip: Flip, units: number) {
+  checkedUnits.set(flip.id, Math.round(units));
+}
+
 function ordered(list: Flip[]) {
   const key = sortKey.value;
   if (!key) return list;
@@ -165,12 +179,13 @@ const groups = computed(() =>
 const sortBy = (key: SortKey) => (sortKey.value = sortKey.value === key ? null : key);
 
 function place(flip: Flip) {
-  const wasInPlan = shown.value.chosen.some((other) => other.id === flip.id);
+  const planned = madePlan.value.chosen.find((other) => other.id === flip.id)?.units ?? 0;
   placed.set(flip.id, { ...flip, group: "buy", why: buyReason(flip), placedAt: time.value });
   checkedPrices.delete(flip.id);
+  checkedUnits.delete(flip.id);
   skipped.delete(flip.id);
   cleared.value = null;
-  if (!wasInPlan) remakePlan();
+  if (flip.units > planned) remakePlan();
   pickedId.value = flip.id;
 }
 /** The player has claimed this order in game. What they got moves to the Sell list, and the rest frees its coins. */
@@ -259,6 +274,7 @@ function setOrders(orders: Iterable<[string, PlacedOrder]>, skips: Iterable<stri
   placed.clear();
   skipped.clear();
   checkedPrices.clear();
+  checkedUnits.clear();
   for (const [id, order] of orders) placed.set(id, order);
   for (const id of skips) skipped.add(id);
   remakePlan();
@@ -304,7 +320,7 @@ let lastSave: string | null = null;
 function snapshot() {
   const saved: Saved = {
     version: SAVE_VERSION, taken: market.value.taken, trip, usualOnly: usualOnly.value, flipperLevel: flipperLevel.value, approach: ownChoice.value,
-    skipped: [...skipped], placed: [...placed.values()], pinned: [...pinned.value.values()], checkedPrices: [...checkedPrices],
+    skipped: [...skipped], placed: [...placed.values()], pinned: [...pinned.value.values()], checkedPrices: [...checkedPrices], checkedUnits: [...checkedUnits],
     holdings: [...holdings.values()], sales: sales.value,
   };
   return JSON.stringify(saved);
@@ -350,8 +366,9 @@ function restore() {
   if (saved.taken !== market.value.taken) return;
   pinned.value = new Map(open(saved.pinned));
   for (const [id, buy] of saved.checkedPrices) checkedPrices.set(id, buy);
+  for (const [id, units] of saved.checkedUnits) checkedUnits.set(id, units);
 }
-watch([market, trip, usualOnly, flipperLevel, ownChoice, skipped, placed, pinned, checkedPrices, holdings, sales], save, { deep: true });
+watch([market, trip, usualOnly, flipperLevel, ownChoice, skipped, placed, pinned, checkedPrices, checkedUnits, holdings, sales], save, { deep: true });
 // Follow changes made in another tab, or the two would overwrite each other's orders.
 if (typeof window !== "undefined")
   addEventListener("storage", (event) => {
@@ -362,7 +379,7 @@ if (typeof window !== "undefined")
 
 export const usePlanner = () => ({
   plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
+  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,
   pick: (key: string) => (pickedKey.value = key),

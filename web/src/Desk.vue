@@ -18,7 +18,7 @@ import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, u
 
 const {
   plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
+  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
@@ -67,6 +67,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
   const change = unusualPrice(market.value, flip), changed = change && `${change.side === "sell" ? "Sell" : "Buy"} price ${awayFromUsual(change.by)}`;
   if (loses || mayGetNothing || changed) return { text: [loses && "Loses if prices drop", changed, mayGetNothing].filter(Boolean).join(", "), warn: loses || change?.warn };
   if (checkedPrices.has(flip.id)) return { text: "Price you entered" };
+  if (checkedUnits.has(flip.id)) return { text: "Units you entered" };
   const before = oldPrice(flip);
   return { text: before ? `Was ${price(before)}` : "" };
 }
@@ -174,7 +175,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                   <dd class="entry"><CopyValue :value="current.buy" label="price" /><NumberBox :key="current.id" :model-value="current.buy" label="Your price" :min="0.1" :max="1e10" :step="0.1" :decimals="1" @update:model-value="checkPrice(current, $event)" /></dd>
                   <template v-if="inPlan || limit(current) >= current.listed"><dt>Don’t pay over<HelpTip topic="limit" /></dt><dd>{{ price(limit(current)) }}</dd></template>
                 </template>
-                <template v-if="!placed.has(current.id)"><dt>Units<HelpTip topic="units" /></dt><dd><CopyValue :value="current.units" label="units" />{{ whole(current.units) }}</dd></template>
+                <template v-if="!placed.has(current.id)"><dt>Units<HelpTip topic="units" /></dt><dd v-if="!inPlan && !fits(current)">{{ whole(current.units) }}</dd><dd v-else class="entry"><CopyValue :value="current.units" label="units" /><NumberBox :key="current.id" :model-value="current.units" label="Units" :min="1" :max="mostUnits(current)" :step="Math.max(1, Math.round(mostUnits(current) / 20))" @update:model-value="checkUnits(current, $event)" /></dd>
+                  <dd v-if="(inPlan || fits(current)) && current.units !== suggestedUnits(current)" class="across quiet">{{ inPlan ? "The plan suggests" : "The most that fits is" }} {{ whole(suggestedUnits(current)) }}.</dd></template>
                 <template v-else>
                   <dt>Units you got</dt><dd class="entry"><span class="outof">of {{ whole(current.units) }}</span><NumberBox :key="current.id" v-model="got" label="Units you got" :min="0" :max="current.units" /></dd>
                   <dd v-if="got < current.units" class="across quiet">Cancel the rest in game, so its slot and coins are free there too.</dd>

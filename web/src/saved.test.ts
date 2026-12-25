@@ -53,7 +53,7 @@ test("orders over seven days old are gone after a reload", async () => {
   expect([...(await open()).placed.keys()]).toEqual(others);
 });
 
-test.each(["skipped", "pinned", "checkedPrices", "trip", "taken"])("a save without its %s keeps every order", async (part) => {
+test.each(["skipped", "pinned", "checkedPrices", "checkedUnits", "trip", "taken"])("a save without its %s keeps every order", async (part) => {
   const orders = [...(await placeThree()).placed.values()];
   changeSave((saved) => delete saved[part]);
   const page = await open();
