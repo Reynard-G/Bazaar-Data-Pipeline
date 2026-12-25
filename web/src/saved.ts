@@ -19,7 +19,7 @@ export interface Saved {
 }
 
 // `kept` isn't here because saves made before December 23 lack it. `atTax` fills it in.
-const ORDER_NUMBERS: (keyof PlacedOrder)[] = ["buy", "sells", "buys", "sell", "net", "margin", "units", "cost", "hours", "minimumMargin", "usualMargin", "listed", "nothing", "everything", "bought", "sold", "profit", "placedAt"];
+const ORDER_NUMBERS: (keyof PlacedOrder)[] = ["buy", "sells", "buys", "sell", "net", "margin", "units", "cost", "minimumMargin", "usualMargin", "listed", "nothing", "everything", "bought", "sold", "profit", "placedAt"];
 const isNumber = Number.isFinite, isNumberOrNull = (value: unknown) => value === null || isNumber(value);
 const isOrder = (order: any) => typeof order?.id === "string" && typeof order.name === "string" && ["npc", "offer"].includes(order.exit) && ORDER_NUMBERS.every((key) => isNumber(order[key]));
 const isHolding = (holding: any) => typeof holding?.key === "string" && isOrder(holding.order) && isNumber(holding.units) && holding.way in WAYS && isNumberOrNull(holding.asking) && isNumberOrNull(holding.listedAt);
@@ -36,6 +36,8 @@ export function readSave(text: string): { saved: Saved | null; isComplete: boole
   if (raw?.version !== SAVE_VERSION) return { saved: null, isComplete: false };
 
   const list = (entries: unknown): any[] => (Array.isArray(entries) ? entries : []);
+  // Saves with a trip length are from when the filter was off by default, so their "off" wasn't a choice.
+  const { hours: oldTripLength, ...trip } = raw.trip ?? {};
   const placed = list(raw.placed).filter(isOrder), pinned = list(raw.pinned).filter(isOrder);
   // Saves made before the page tracked selling have no holdings or sales.
   const holdings = list(raw.holdings).filter(isHolding), sales = list(raw.sales).filter(isSale);
@@ -45,8 +47,8 @@ export function readSave(text: string): { saved: Saved | null; isComplete: boole
     saved: {
       version: SAVE_VERSION, placed, pinned, holdings, sales,
       taken: isComplete && pinned.length === raw.pinned?.length ? (raw.taken ?? null) : null,
-      trip: Object.fromEntries(Object.entries(raw.trip ?? {}).filter(([, value]) => isNumber(value))),
-      usualOnly: raw.usualOnly === true, flipperLevel: raw.flipperLevel ?? 1, approach: raw.approach ?? null,
+      trip: Object.fromEntries(Object.entries(trip).filter(([, value]) => isNumber(value))),
+      usualOnly: raw.usualOnly !== false || oldTripLength !== undefined, flipperLevel: raw.flipperLevel ?? 1, approach: raw.approach ?? null,
       skipped: list(raw.skipped), checkedPrices: list(raw.checkedPrices),
     },
   };

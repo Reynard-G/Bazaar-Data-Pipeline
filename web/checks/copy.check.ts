@@ -4,8 +4,8 @@ import { expect, Planner, test } from "./planner";
 /** Copies the price and the units, and checks the button never changes the size of its row. */
 async function copyBoth(planner: Planner, result: "Copied" | "Failed") {
   await planner.page.clock.install();
-  await planner.open("Shard Kraken");
-  for (const [index, value] of ["158927.4", "304"].entries()) {
+  await planner.open("Enchanted Mycelium");
+  for (const [index, value] of ["1538", "32791"].entries()) {
     const button = planner.order.locator(".copy").nth(index);
     const size = async () => [await button.locator("xpath=..").boundingBox(), await button.boundingBox()].map((box) => box!.height);
     const before = await size();

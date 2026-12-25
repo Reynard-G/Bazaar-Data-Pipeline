@@ -71,8 +71,8 @@ export async function load(fetchPrices: () => Promise<Answer>) {
   }
 }
 
-export const trip = reactive<Trip>({ coins: 1000, slots: 21, hours: 10 });
-export const usualOnly = ref(false);
+export const trip = reactive<Trip>({ coins: 1000, slots: 21 });
+export const usualOnly = ref(true);
 export const pickedId = ref<string | null>(null);
 export const view = ref<"buy" | "sell" | "map">("buy");
 /** The item picked in the Sell list. */
@@ -105,8 +105,8 @@ function whatIsHeld(): Held {
     slots: unsold.filter((holding) => holding.way === "offer").length,
     coins: total((holding) => holding.units * holding.order.buy),
     offers: total((holding) => (holding.way === "offer" ? holding.units * (holding.asking ?? firstOffer(market.value, holding.order.id) ?? holding.order.sell) : 0)),
-    // The plan's own NPC sales happen when the player is back, which may be a new day.
-    npcSales: isToday(time.value + trip.hours * 36e5) ? npcSalesToday() + total((holding) => (holding.way === "npc" ? holding.units * (npcPrice(market.value, holding.order) ?? 0) : 0)) : 0,
+    // Leaves out today's sales, because an order left up for a day is sold after the limit starts over.
+    npcSales: total((holding) => (holding.way === "npc" ? holding.units * (npcPrice(market.value, holding.order) ?? 0) : 0)),
   };
 }
 
@@ -188,7 +188,7 @@ const listed = computed(() => [...holdings.values()].filter((holding) => holding
 const toSell = computed(() => [...ready.value, ...listed.value]);
 const pickedHolding = computed(() => holdings.get(pickedKey.value ?? "") ?? null);
 const holding = computed(() => pickedHolding.value ?? toSell.value[0] ?? null);
-const routesOf = (from: Holding) => waysToSell(market.value, from, trip.hours, NPC_LIMIT - npcSalesToday());
+const routesOf = (from: Holding) => waysToSell(market.value, from, NPC_LIMIT - npcSalesToday());
 const routes = computed(() => (holding.value ? routesOf(holding.value) : []));
 const routeOf = (from: Holding) => routesOf(from).find((route) => route.way === from.way) ?? null;
 const isUndercut = ({ order, asking, listedAt }: Holding) => listedAt !== null && (lowestOffer(market.value, order.id) ?? Infinity) < asking!;

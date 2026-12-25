@@ -13,7 +13,7 @@ import SellList from "./components/SellList.vue";
 import SellPanel from "./components/SellPanel.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
-import { about, clock, dropHours, gain, moved, NPC_LIMIT, percent, price, saleTax, short, whole, wholePercent, type Flip, type Group } from "./planner";
+import { about, clock, gain, moved, NPC_LIMIT, percent, price, saleTax, short, unusualPrice, whole, wholePercent, type Flip, type Group } from "./planner";
 import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
@@ -47,6 +47,9 @@ async function moveRow(by: number) {
   await nextTick();
   document.querySelector(".grid tr[aria-selected=true]")?.scrollIntoView({ block: "nearest" });
 }
+const awayFromUsual = (by: number) => `${wholePercent(Math.abs(by))} ${by > 0 ? "above" : "below"} usual`;
+// A sell offer that already moved 20% is left alone, so that reason comes first.
+const unusual = computed(() => current.value && !(current.value.exit === "offer" && current.value.move) && unusualPrice(market.value, current.value));
 function note(flip: Flip): { text: string; warn?: boolean } {
   if (!hasPrice(flip.id)) return { text: "No current price", warn: true };
   if (isOutbid(flip)) return { text: `Outbid, top order is ${price(topBuy(flip.id))}`, warn: true };
@@ -55,7 +58,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
   if (flip.group !== "buy") return { text: flip.why };
   if (flip.expected === null) return { text: "No estimate at this price" };
   const loses = flip.low !== null && flip.low <= 0, mayGetNothing = flip.nothing >= 0.2 && `${wholePercent(flip.nothing)} chance of nothing`;
-  if (loses || mayGetNothing) return { text: [loses && "Loses if prices drop", mayGetNothing].filter(Boolean).join(", "), warn: loses };
+  const change = unusualPrice(market.value, flip), changed = change && `${change.side === "sell" ? "Sell" : "Buy"} price ${awayFromUsual(change.by)}`;
+  if (loses || mayGetNothing || changed) return { text: [loses && "Loses if prices drop", changed, mayGetNothing].filter(Boolean).join(", "), warn: loses || change?.warn };
   if (checkedPrices.has(flip.id)) return { text: "Price you entered" };
   const before = oldPrice(flip);
   return { text: before ? `Was ${price(before)}` : "" };
@@ -67,7 +71,6 @@ function note(flip: Flip): { text: string; warn?: boolean } {
     <header class="toolbar">
       <NumberBox v-model="trip.coins" label="Coins" unit="million" :min="1" :max="100000" :step="50" />
       <NumberBox v-model="trip.slots" label="Order slots" help="slots" :min="1" :max="28" class="few" />
-      <NumberBox v-model="trip.hours" label="Hours away" help="hours" :min="0.5" :max="48" class="few" />
       <div class="approach">
         <span id="approach-label" class="label">Approach and expected profit<HelpTip topic="approach" /></span>
         <RadioGroupRoot v-model="approach" class="modes" aria-labelledby="approach-label">
@@ -121,7 +124,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 </template>
               </tbody>
             </table>
-            <p v-if="!shown.chosen.length" class="empty">{{ keptSlots ? `No flips fit beside what you still have to sell.${keptSlots}` : "No flips fit this trip. Try more coins or a longer time away." }}</p>
+            <p v-if="!shown.chosen.length" class="empty">{{ keptSlots ? `No flips fit beside what you still have to sell.${keptSlots}` : "No flips fit this trip. Try more coins." }}</p>
           </TabsContent>
           <TabsContent value="sell" class="scroll" tabindex="-1"><SellList /></TabsContent>
           <TabsContent value="map" class="scroll pad"><FlipMap /></TabsContent>
@@ -135,7 +138,8 @@ function note(flip: Flip): { text: string; warn?: boolean } {
             <button type="button" class="link back" @click="pickedId = null">Back to list</button>
             <h1>{{ current.name }}</h1>
             <span class="where">{{ position >= 0 ? `Order ${position + 1} of ${shown.chosen.length}` : "Not in your plan" }}</span>
-            <p v-if="current.move" :class="current.exit === 'offer' ? 'alert' : 'where'">{{ moved(current.move) }}. {{ current.exit === "npc" ? "The NPC price stays fixed." : current.move.by > 0 ? "Flips like this earned less after a rise." : "Plans that allowed items like this earned the same or less." }}</p>
+            <p v-if="unusual" :class="unusual.warn ? 'alert' : 'where'">{{ unusual.side === "sell" ? "The lowest sell offer" : "The top buy order" }} is {{ awayFromUsual(unusual.by) }}, and that’s new since yesterday. {{ unusual.side === "buy" ? "Orders like this got about half as many units, because the price rose again." : unusual.warn ? "Flips like this earned less." : "Flips like this earned more." }}</p>
+            <p v-else-if="current.move" :class="current.exit === 'offer' ? 'alert' : 'where'">{{ moved(current.move) }}. {{ current.exit === "npc" ? "The NPC price stays fixed." : current.move.by > 0 ? "Flips like this earned less after a rise." : "Plans that allowed items like this earned the same or less." }}</p>
             <p class="acts">
               <template v-if="position >= 0"><button type="button" class="press" :disabled="!position" @click="step(-1)">Previous</button><button type="button" class="press" :disabled="position === shown.chosen.length - 1" @click="step(1)">Next</button></template>
               <button v-if="(position >= 0 && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>
@@ -182,13 +186,13 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 <dt>Sell at</dt><dd>{{ price(current.sell) }}</dd>
                 <template v-if="current.exit === 'offer' && current.likely !== null">
                   <dt>Likely to sell<HelpTip topic="likelySales" /></dt><dd>about {{ about(current.likely * current.sold) }} ({{ wholePercent(current.sold) }})</dd>
-                  <dd class="across quiet">if you give it another {{ current.hours }} {{ current.hours === 1 ? "hour" : "hours" }}</dd>
+                  <dd class="across quiet">if your sell offer stays up for a day</dd>
                 </template>
                 <dt>Expected profit<HelpTip topic="expected" /></dt><dd><template v-if="current.expected !== null"><span class="quiet">if prices hold</span>&nbsp;<b>{{ gain(current.expected) }}</b></template><b v-else>No estimate</b></dd>
               </dl>
               <h3>If every unit fills and sells<HelpTip topic="bestCase" /></h3>
               <dl><dt>At this price</dt><dd>{{ gain(current.profit) }}</dd><dt>After a price drop</dt><dd>{{ gain(current.low) }}</dd></dl>
-              <p v-if="current.fall" class="quiet">About one time in ten, this sell price fell {{ percent(-current.fall) }} or more within {{ dropHours(current.hours) }} hours.</p>
+              <p v-if="current.fall" class="quiet">About one time in ten, this sell price fell {{ percent(-current.fall) }} or more within a day.</p>
             </section>
             <section v-if="hasPrice(current.id)" class="history"><header><h2>Is this margin normal?<HelpTip topic="normal" /></h2><RangeToggle /></header><TrendChart :flip="current" :price-height="115" :margin-height="58" /></section>
             <section v-if="hasPrice(current.id)" class="rivals"><h2>Competing orders<HelpTip topic="book" /></h2><OrderBook :id="current.id" :buying="[current.buy, current.units]" :selling="current.exit === 'offer' ? [current.sell, current.units] : null" /></section>

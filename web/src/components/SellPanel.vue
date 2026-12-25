@@ -2,7 +2,7 @@
 import { RadioGroupItem, RadioGroupRoot } from "reka-ui";
 import { computed, ref, watch } from "vue";
 import { about, clock, gain, price, short, whole, wholePercent, WAYS, type Way } from "../planner";
-import { pickedKey, trip, usePlanner } from "../usePlanner";
+import { pickedKey, usePlanner } from "../usePlanner";
 import CopyValue from "./CopyValue.vue";
 import FillChances from "./FillChances.vue";
 import HelpTip from "./HelpTip.vue";
@@ -74,7 +74,7 @@ watch(() => [holding.value.key, holding.value.units, holding.value.way, route.va
       </dl>
       <dl v-if="route && holding.way === 'offer'">
         <dt>Likely to sell<HelpTip topic="likelyOffer" /></dt>
-        <template v-if="route.expected !== null"><dd>about {{ about(holding.units * route.sold) }} ({{ wholePercent(route.sold) }})</dd><dd class="across"><FillChances :chances="route" /></dd><dd class="across quiet">within {{ trip.hours }} {{ trip.hours === 1 ? "hour" : "hours" }} of listing it</dd></template>
+        <template v-if="route.expected !== null"><dd>about {{ about(holding.units * route.sold) }} ({{ wholePercent(route.sold) }})</dd><dd class="across"><FillChances :chances="route" /></dd><dd class="across quiet">within a day of listing it</dd></template>
         <template v-else><dd>No estimate</dd><dd class="across quiet">Estimates are for offers that start as the lowest. A higher one waits behind others and usually sells less.</dd></template>
       </dl>
       <dl v-if="route">

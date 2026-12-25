@@ -4,9 +4,9 @@ test("the sale tax follows the Flipper level", async ({ planner }) => {
   const tax = planner.page.getByLabel("Sale tax", { exact: true }), chosen = tax.locator("option:checked");
   await expect(chosen).toContainText("1.125%");
   await tax.selectOption({ index: 2 });
-  await neverSays(planner.approaches, "+47.1M");
+  await neverSays(planner.approaches, "+42.3M");
   // NPC sales pay no tax.
-  await says(planner.approaches, "NPC only +29.1M");
+  await says(planner.approaches, "NPC only +29.9M");
 });
 
 test("Derpy's tax is shown and applied", look, async ({ planner }) => {
@@ -14,14 +14,14 @@ test("Derpy's tax is shown and applied", look, async ({ planner }) => {
   const tax = planner.page.locator(".tax");
   await expect(tax).toContainText("4× normal");
   await expect(tax.locator("option:checked")).toContainText("4.5%");
-  await neverSays(planner.approaches, "+47.1M");
+  await neverSays(planner.approaches, "+42.3M");
   await planner.expectGoodLook();
   await planner.expectHelp(tax, "Sale tax");
 });
 
 test("orders for an item without a price can still be finished", look, async ({ planner }) => {
-  await planner.place("Shard Kraken", "Essence Undead");
-  await planner.collect("Essence Undead");
+  await planner.place("Enchanted Mycelium", "Nether Star");
+  await planner.collect("Nether Star");
   // Renames the saved items to ones the prices don't have.
   await planner.page.evaluate(() => {
     const saved = JSON.parse(localStorage["bazaar-flip-planner"]);
@@ -37,14 +37,14 @@ test("orders for an item without a price can still be finished", look, async ({ 
   await expect(planner.page.locator(".rivals, .history")).toHaveCount(0);
   await planner.expectGoodLook();
 
-  await planner.open("Essence Undead", "Sell");
+  await planner.open("Nether Star", "Sell");
   await says(planner.order, "no current price here. Check the lowest");
   await neverSays(planner.order, "Nobody else");
   await planner.expectGoodLook();
-  await planner.enter("Your price", 600);
+  await planner.enter("Your price", 13500);
   await says(planner.order, "No estimate");
   await planner.press("I listed this");
-  await says(planner.order, "Listed at 600.0", "whether you’ve been undercut", "No estimate");
+  await says(planner.order, "Listed at 13,500.0", "whether you’ve been undercut", "No estimate");
 });
 
 test("price ages ignore a wrong clock on this computer", async ({ planner }) => {
@@ -57,7 +57,7 @@ test("price ages ignore a wrong clock on this computer", async ({ planner }) => 
 });
 
 test("a failed load keeps saved orders and can be tried again", look, async ({ planner, problems }) => {
-  await planner.place("Shard Kraken");
+  await planner.place("Enchanted Mycelium");
   const before = await planner.status.innerText();
   await planner.preview("Loading");
   await expect(planner.page.getByRole("status")).toHaveText("Loading prices…");
@@ -74,7 +74,7 @@ test("a failed load keeps saved orders and can be tried again", look, async ({ p
 });
 
 test("help names the days the estimates come from", async ({ planner }) => {
-  if (planner.isPhone) await planner.open("Shard Kraken");
+  if (planner.isPhone) await planner.open("Enchanted Mycelium");
   await planner.expectHelp(planner.page.locator(".desk"), "Likely to get", "September 19 to December 19");
 });
 

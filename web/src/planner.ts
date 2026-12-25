@@ -32,14 +32,13 @@ export interface Market {
   taxTimes: number;
   /** The share of a sale left after tax, set by `taxed`. */
   kept: number;
-  /** How past orders at 5% of trades filled, by hours away. `npc` is the buy order of an NPC flip. */
+  /** How past orders at 5% of trades filled, by the hours they were up. `npc` is the buy order of an NPC flip. */
   fills: { first_day: string; last_day: string; hours: number[]; averages: Legs; items: Record<string, Partial<Legs>> };
 }
 export interface Trip {
   /** Millions of coins. */
   coins: number;
   slots: number;
-  hours: number;
 }
 interface ExitTerms {
   exit: Exit;
@@ -49,8 +48,6 @@ interface ExitTerms {
   kept: number;
   margin: number;
   units: number;
-  /** The time away these estimates are for. A placed order keeps it when the trip changes. */
-  hours: number;
   minimumMargin: number;
   /** The margin on a typical day last month. */
   usualMargin: number;
@@ -166,15 +163,17 @@ export function taxed(market: Market, level: number): Market {
   };
 }
 const DAY = 864e5;
-/** The largest order as a share of an item's trades. The fill estimates are for orders of this size. */
+/** The largest order as a share of the trades while it's up. The fill estimates are for orders of this size. */
 const TRADE_SHARE = 0.05;
-// Offers were tested at 24 and 48 hours, so where 5% takes over is a judgment call.
-const minimumMargin = (exit: Exit, trip: Trip) => (exit === "npc" ? 0.02 : trip.hours > 24 ? 0.05 : 0.03);
+/** How long every order is meant to be left up. In replays, orders of this size did as well when the player came back sooner. */
+const HOURS_UP = 24;
+const MINIMUM_MARGIN: Record<Exit, number> = { npc: 0.02, offer: 0.03 };
+/** The fewest trades an hour, bought or sold, for a sell offer. */
+const LEAST_TRADES = 500;
 
 export const quantile = (list: number[], share: number) =>
   [...list].sort((a, b) => a - b)[Math.floor(share * (list.length - 1))] ?? 0;
 const sum = (list: Flip[], key: "cost" | "expected" | "profit" | "low") => list.reduce((total, flip) => total + (flip[key] ?? 0), 0);
-export const dropHours = (hours: number) => 24 * Math.max(1, Math.round(hours / 24));
 
 /** The larger of the two-week and one-month moves in the top buy order, if it is at least 20%. Undefined when neither can be checked. */
 function recentMove(market: Market, id: string, price: number) {
@@ -188,13 +187,12 @@ function recentMove(market: Market, id: string, price: number) {
   return moves.filter((move) => Math.abs(move.by) >= 0.2).sort((a, b) => Math.abs(b.by) - Math.abs(a.by))[0] ?? null;
 }
 
-/** How far the sell-offer price falls one time in ten over a trip this long, from the last 60 noon prices. */
-function usualDrop(market: Market, id: string, trip: Trip) {
+/** How far the sell-offer price falls in a day one time in ten, from the last 60 noon prices. */
+function usualDrop(market: Market, id: string) {
   const asks = market.asks[id] ?? [];
-  const lag = dropHours(trip.hours) / 24;
   const moves: number[] = [];
-  for (let day = Math.max(lag, asks.length - 60); day < asks.length; day++) {
-    const now = asks[day], before = asks[day - lag];
+  for (let day = Math.max(1, asks.length - 60); day < asks.length; day++) {
+    const now = asks[day], before = asks[day - 1];
     if (now && before) moves.push(now / before - 1);
   }
   return moves.length < 20 ? null : Math.min(0, quantile(moves, 0.1));
@@ -212,6 +210,18 @@ export function dailyMargins(market: Market, id: string, exit: Exit, sell: numbe
 export const usualMargin = (market: Market, id: string, exit: Exit, sell: number) =>
   quantile(dailyMargins(market, id, exit, sell).slice(-30).filter((margin) => margin !== null), 0.5);
 export const isUnusuallyHigh = (margin: number, usual: number) => margin > usual * 1.5;
+
+/** A price that left its usual level since yesterday, where flips like it went on to earn more or less than others. */
+export function unusualPrice(market: Market, { id, exit }: Pick<Flip, "id" | "exit">) {
+  const side = exit === "npc" ? "buy" : "sell", noons = (side === "buy" ? market.history : market.asks)[id];
+  const yesterday = market.dates.indexOf(new Date(market.taken - DAY).toISOString().slice(0, 10));
+  const past = (noons?.slice(Math.max(0, yesterday - 13), yesterday + 1) ?? []).filter((noon) => noon !== null);
+  const now = market.book[id]?.[side === "buy" ? 0 : 1][0]?.[0], before = noons?.[yesterday];
+  if (!now || !before || past.length < 10) return null;
+  const usual = quantile(past, 0.5), by = now / usual - 1, sign = Math.sign(by);
+  if (Math.abs(by) < 0.15 || sign * (before / usual - 1) >= 0.075 || (side === "buy" && by > 0)) return null;
+  return { side, by, warn: side === "buy" || by > 0 } as const;
+}
 
 export function days(market: Market, flip: Flip, range: number): Day[] {
   const margins = dailyMargins(market, flip.id, flip.exit, flip.sell);
@@ -240,14 +250,6 @@ export function movedMarket(market: Market, moves: Record<string, number[]>, min
   };
 }
 
-/** The estimate for a trip length, on a straight line between the listed hours. */
-function atHours({ hours }: Market["fills"], values: number[], away: number) {
-  const next = hours.findIndex((listed) => listed >= away);
-  if (next < 1) return values.at(next)!;
-  const [before, after] = [hours[next - 1]!, hours[next]!];
-  return values[next - 1]! + ((values[next]! - values[next - 1]!) * (away - before)) / (after - before);
-}
-
 type Terms = Pick<ExitTerms, "units" | "net" | "kept" | "fall" | "listed" | "bought" | "sold">;
 /** What an order makes at a buy price. Unsold units go to the top buy order, taken as 0.1 below that price. */
 function outcomes({ units, net, kept, fall, listed, bought, sold }: Terms, buy: number) {
@@ -261,28 +263,28 @@ function outcomes({ units, net, kept, fall, listed, bought, sold }: Terms, buy: 
 }
 
 /** The estimate for one leg of a flip, from the item's own record where there is one. */
-const estimate = (market: Market, id: string, leg: keyof Legs, key: keyof Fill, hours: number) =>
-  atHours(market.fills, (market.fills.items[id]?.[leg] ?? market.fills.averages[leg])[key], hours);
+const estimate = ({ fills }: Market, id: string, leg: keyof Legs, key: keyof Fill) =>
+  (fills.items[id]?.[leg] ?? fills.averages[leg])[key][fills.hours.indexOf(HOURS_UP)]!;
 
 export function findItems(market: Market, trip: Trip): Item[] {
   const items = new Map<string, Item>();
   for (const quote of market.flips) {
     const pace = quote.exit === "npc" ? quote.sells : Math.min(quote.sells, quote.buys);
     const room = (quote.exit === "npc" ? NPC_LIMIT : OFFER_LIMIT) / quote.sell;
-    const units = Math.floor(Math.min(pace * trip.hours * TRADE_SHARE, quote.cap, (trip.coins * 1e6) / quote.buy, room));
+    const units = Math.floor(Math.min(pace * HOURS_UP * TRADE_SHARE, quote.cap, (trip.coins * 1e6) / quote.buy, room));
     if (units < 1) continue;
-    const fall = quote.exit === "npc" ? 0 : usualDrop(market, quote.id, trip);
+    const fall = quote.exit === "npc" ? 0 : usualDrop(market, quote.id);
     const { id, name, buy, sells, buys, exit, sell, net, margin } = quote;
     const item = items.get(id) ?? { id, name, buy, sells, buys, move: recentMove(market, id, buy), exits: [] };
-    const fill = (leg: keyof Legs, key: keyof Fill) => estimate(market, id, leg, key, trip.hours);
+    const fill = (leg: keyof Legs, key: keyof Fill) => estimate(market, id, leg, key);
     const order = exit === "npc" ? "npc" : "buy";
     const terms = {
       units, net, kept: market.kept, fall, listed: buy, bought: fill(order, "share"),
-      // shortcut: gives the sell offer as long as the trip, replace once the page asks for the next visit
+      // The sell offer gets as long as the buy order.
       sold: exit === "npc" ? 1 : fill("sell", "share"),
     };
     item.exits.push({
-      exit, sell, margin, hours: trip.hours, minimumMargin: minimumMargin(exit, trip), usualMargin: usualMargin(market, id, exit, sell), nothing: fill(order, "nothing"), everything: fill(order, "everything"), ...terms, ...outcomes(terms, buy),
+      exit, sell, margin, minimumMargin: MINIMUM_MARGIN[exit], usualMargin: usualMargin(market, id, exit, sell), nothing: fill(order, "nothing"), everything: fill(order, "everything"), ...terms, ...outcomes(terms, buy),
     });
     items.set(id, item);
   }
@@ -317,7 +319,7 @@ export const npcPrice = (market: Market, order: Flip) =>
   market.flips.find((quote) => quote.id === order.id && quote.exit === "npc")?.sell ?? order.exits.find((sale) => sale.exit === "npc")?.sell ?? null;
 
 /** Every way to sell what the player holds, and what each would make on the price they paid. */
-export function waysToSell(market: Market, { order, units, asking, listedAt, startedLowest }: Holding, hours: number, npcLeft: number): Route[] {
+export function waysToSell(market: Market, { order, units, asking, listedAt, startedLowest }: Holding, npcLeft: number): Route[] {
   const { id, buy: paid } = order, routes: Route[] = [];
   const certain = (way: Way, price: number, each: number, most: number) => {
     const sellable = Math.min(units, most), profit = sellable * (each - paid);
@@ -332,10 +334,10 @@ export function waysToSell(market: Market, { order, units, asking, listedAt, sta
 
   const offer = asking ?? firstOffer(market, id), npc = npcPrice(market, order);
   if (offer) {
-    const each = offer * market.kept, sold = estimate(market, id, "sell", "share", hours), leftover = (bids[0]?.[0] ?? 0) * market.kept;
+    const each = offer * market.kept, sold = estimate(market, id, "sell", "share"), leftover = (bids[0]?.[0] ?? 0) * market.kept;
     const isFirst = id in market.book && (listedAt === null ? offer < (asks[0]?.[0] ?? Infinity) : startedLowest);
     routes.push({
-      way: "offer", price: offer, each, units, sold, nothing: estimate(market, id, "sell", "nothing", hours), everything: estimate(market, id, "sell", "everything", hours),
+      way: "offer", price: offer, each, units, sold, nothing: estimate(market, id, "sell", "nothing"), everything: estimate(market, id, "sell", "everything"),
       expected: isFirst ? units * (sold * each + (1 - sold) * leftover - paid) : null, profit: units * (each - paid),
     });
   }
@@ -350,7 +352,7 @@ interface Choices {
   placed?: ReadonlyMap<string, PlacedOrder>;
   /** Leave out sell offers whose margin is well above the item's usual one. NPC prices are fixed, so those stay. */
   usualOnly?: boolean;
-  /** What unsold items and today's NPC sales already use up. */
+  /** What unsold items already use up. */
   held?: Held;
 }
 export interface Held {
@@ -366,7 +368,13 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
   const ready: Flip[] = [], left: Flip[] = [];
   for (const item of items) {
     if (placed.has(item.id)) continue;
-    const allowed = item.exits.filter((sale) => sale.exit === "npc" || (approach !== "npc" && !(usualOnly && isUnusuallyHigh(sale.margin, sale.usualMargin))));
+    const ruledOut = (sale: ExitTerms) =>
+      sale.exit === "npc" ? null
+      : approach === "npc" ? "No profit at an NPC"
+      : Math.min(item.sells, item.buys) < LEAST_TRADES ? `Under ${LEAST_TRADES} trades an hour`
+      : usualOnly && isUnusuallyHigh(sale.margin, sale.usualMargin) ? "Unusually high margin"
+      : null;
+    const allowed = item.exits.filter((sale) => !ruledOut(sale));
     const sale = [...(allowed.length ? allowed : item.exits)].sort((a, b) => score(b) - score(a))[0];
     if (!sale) continue;
     const flip: Flip = { ...item, ...sale, cost: sale.units * item.buy, group: "next", why: "" };
@@ -375,7 +383,7 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
     else if (sale.exit === "offer" && item.move) leave("avoid", moved(item.move));
     else if (sale.low === null || (sale.exit === "offer" && item.move === undefined)) leave("avoid", "Not enough price history");
     else if (sale.exit === "offer" && sale.low <= 0 && approach !== "profit") leave("avoid", "Loses if prices drop");
-    else if (!allowed.length) leave("next", approach === "npc" ? "No profit at an NPC" : "Unusually high margin");
+    else if (!allowed.length) leave("next", ruledOut(sale)!);
     else if (sale.margin < sale.minimumMargin) leave("next", `Margin under ${100 * sale.minimumMargin}%`);
     else if (sale.expected !== null && sale.expected <= 0) leave("next", "Too few would sell");
     else ready.push(flip);
@@ -436,17 +444,11 @@ export const clock = (time: number) => new Date(time).toLocaleTimeString("en-US"
 export const weekday = (time: number) => new Date(time).toLocaleDateString("en-US", { weekday: "long" });
 export const moved = (move: { span: string; by: number }) => `${move.by > 0 ? "Up" : "Down"} ${Math.abs(100 * move.by).toFixed(0)}% in ${move.span}`;
 
-/** The most coins, in millions, at which NPC only earned more on replayed trips of at least these hours, with up to 14, 21 and 28 slots. */
-const NPC_EARNS_MOST = [
-  { hours: 24, coins: [400, 400, 400] },
-  { hours: 10, coins: [400, 300, 200] },
-  { hours: 4, coins: [100, 100, 100] },
-];
+/** The most coins, in millions, at which NPC only earned more in replays however soon the player came back. */
+const NPC_EARNS_MOST = 100;
 /** The plan to suggest: NPC only where it earned the most, and otherwise the one that keeps the most if prices drop. */
 export function recommend(plans: Plan[], trip: Trip): Plan {
   const npc = plans.find((plan) => plan.approach === "npc" && plan.chosen.length);
-  const tested = trip.hours <= 24 && NPC_EARNS_MOST.find(({ hours }) => trip.hours >= hours);
-  const most = tested ? tested.coins[trip.slots <= 14 ? 0 : trip.slots <= 21 ? 1 : 2]! : 0;
-  if (npc && trip.coins <= most) return npc;
+  if (npc && trip.coins <= NPC_EARNS_MOST) return npc;
   return plans.reduce((a, b) => (b.low > a.low ? b : a));
 }

@@ -1,43 +1,43 @@
 import { expect, test } from "vitest";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
-import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, OFFER_LIMIT, recommend, taxed, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
+import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, OFFER_LIMIT, recommend, taxed, unusualPrice, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
 import moves from "./preview-moves.json";
 
 const market = taxed({ ...frozen, fills, taxTimes: 1 } as unknown as Market, 1);
 const approaches: Approach[] = ["steady", "npc", "profit"];
 const trips = [
-  { coins: 1000, slots: 21, hours: 10 },
-  { coins: 300, slots: 14, hours: 8 },
-  { coins: 5, slots: 3, hours: 1 },
-  { coins: 1, slots: 1, hours: 0.5 },
-  { coins: 1000, slots: 7, hours: 4 },
-  { coins: 100000, slots: 28, hours: 48 },
+  { coins: 1000, slots: 21 },
+  { coins: 300, slots: 14 },
+  { coins: 5, slots: 3 },
+  { coins: 1, slots: 1 },
+  { coins: 1000, slots: 7 },
+  { coins: 100000, slots: 28 },
 ];
 
 /** A market of made-up items bought at 100, so results can be checked by hand. Each trades 1,000 an hour. */
-interface Example { exit?: "npc" | "offer"; sell: number; bought?: number; sold?: number; past?: number; pastSell?: number }
+interface Example { exit?: "npc" | "offer"; sell: number; trades?: number; bought?: number; sold?: number; past?: number; pastSell?: number }
 function exampleMarket(items: Record<string, Example>): Market {
   const dates = Array.from({ length: 70 }, (_, day) => new Date(Date.UTC(2026, 9, 1 + day)).toISOString().slice(0, 10));
-  const always = (share: number) => ({ nothing: [0.1, 0.1], everything: [0.6, 0.6], share: [share, share] });
+  const always = (share: number) => ({ nothing: [0.1], everything: [0.6], share: [share] });
   const each = <Value>(value: (item: Example) => Value) => Object.fromEntries(Object.entries(items).map(([id, item]) => [id, value(item)]));
   return {
     taken: Date.UTC(2026, 9, 71), dates, taxTimes: 1, kept: 0.98875,
-    flips: Object.entries(items).map(([id, { exit = "offer", sell }]) => {
+    flips: Object.entries(items).map(([id, { exit = "offer", sell, trades = 1000 }]) => {
       const net = exit === "npc" ? sell : sell * 0.98875;
-      return { id, name: id, buy: 100, sells: 1000, buys: 1000, cap: 71680, exit, sell, net, margin: net / 100 - 1 };
+      return { id, name: id, buy: 100, sells: trades, buys: 2000, cap: 71680, exit, sell, net, margin: net / 100 - 1 };
     }),
     history: each(({ past = 100 }) => dates.map(() => past)),
     asks: each(({ sell, pastSell = sell }) => dates.map(() => pastSell)),
     book: each(({ sell }) => [[[99.9, 500]], [[sell + 0.1, 500]]]),
-    fills: { first_day: dates[0]!, last_day: dates.at(-1)!, hours: [0.5, 48], averages: { buy: always(0.7), sell: always(0.6), npc: always(0.8) }, items: each(({ bought = 0.8, sold = 0.5 }) => ({ buy: always(bought), sell: always(sold), npc: always(bought) })) },
+    fills: { first_day: dates[0]!, last_day: dates.at(-1)!, hours: [24], averages: { buy: always(0.7), sell: always(0.6), npc: always(0.8) }, items: each(({ bought = 0.8, sold = 0.5 }) => ({ buy: always(bought), sell: always(sold), npc: always(bought) })) },
   };
 }
 const find = (approach: Approach, from: Market, trip: (typeof trips)[number], id: string) => {
   const plan = makePlan(approach, findItems(from, trip), trip);
   return [...plan.chosen, ...plan.rest].find((flip) => flip.id === id || flip.name === id)!;
 };
-const small = { coins: 1000, slots: 21, hours: 10 };
+const small = { coins: 1000, slots: 21 };
 
 test.each(trips)("every plan respects coins, slots and the game’s limits: %o", (trip) => {
   const items = findItems(market, trip);
@@ -57,34 +57,30 @@ test.each(trips)("every plan respects coins, slots and the game’s limits: %o",
   }
 });
 
-test("totals for 1B coins, 21 slots and 10 hours", () => {
+test("totals for 1B coins and 21 slots", () => {
   const trip = trips[0]!;
   const totals = approaches.map((approach) => {
     const plan = makePlan(approach, findItems(market, trip), trip);
     return [plan.chosen.length, plan.cost, plan.expected, plan.low, plan.profit].map((value) => (value > 1000 ? Math.round(value / 1e5) / 10 : value));
   });
-  // Orders, cost, expected profit, if prices drop, if it all sells. Without fill estimates the last two were 62 and 79.4, 41.9 and 41.9, 35.9 and 100.
-  expect(totals).toEqual([[21, 684, 47.1, 62, 79.4], [12, 458.3, 29.1, 41.7, 41.7], [21, 816.1, 58, 52, 97.4]]);
+  // Orders, cost, expected profit, if prices drop, if it all sells.
+  expect(totals).toEqual([[14, 978.3, 72.1, 93.4, 134.7], [9, 456.4, 29.9, 43.6, 43.6], [20, 1000, 82.4, 60.8, 147.9]]);
 });
 
 test("expected profit counts what fills, what sells, and leftovers going to the top buy order", () => {
   const items = findItems(exampleMarket({ offer: { sell: 120 }, npc: { exit: "npc", sell: 110, bought: 0.9 } }), small);
   const [offer, npc] = items.map((item) => item.exits[0]!);
-  // 500 units ordered, 400 bought, 200 sold at 118.65 after tax, 200 sold back at 99.9 less tax.
-  expect(offer).toMatchObject({ units: 500, likely: 400 });
-  expect(offer!.expected).toBeCloseTo(200 * 118.65 + 200 * 99.9 * 0.98875 - 400 * 100, 6);
+  // 5% of a day's 24,000 trades: 1,200 units ordered, 960 bought, 480 sold at 118.65 after tax, 480 sold back at 99.9 less tax.
+  expect(offer).toMatchObject({ units: 1200, likely: 960 });
+  expect(offer!.expected).toBeCloseTo(480 * 118.65 + 480 * 99.9 * 0.98875 - 960 * 100, 6);
   // An NPC takes everything that was bought.
-  expect(npc).toMatchObject({ units: 500, likely: 450, sold: 1 });
-  expect(npc!.expected).toBeCloseTo(450 * 10, 6);
+  expect(npc).toMatchObject({ units: 1200, likely: 1080, sold: 1 });
+  expect(npc!.expected).toBeCloseTo(1080 * 10, 6);
 });
 
-test("fill estimates follow the trip length, with a straight line between listed hours", () => {
-  const kraken = fills.items.SHARD_KRAKEN, at = (hours: number) => findItems(market, { ...trips[0]!, hours }).find((item) => item.name === "Shard Kraken")!.exits[0]!;
-  const ten = fills.hours.indexOf(10), four = fills.hours.indexOf(4);
-  expect(at(10)).toMatchObject({ bought: kraken.buy.share[ten], nothing: kraken.buy.nothing[ten], everything: kraken.buy.everything[ten], sold: kraken.sell.share[ten] });
-  expect(at(5).bought).toBeCloseTo((kraken.buy.share[four]! + kraken.buy.share[four + 1]!) / 2, 10);
-  expect(at(0.5).bought).toBe(kraken.buy.share[0]);
-  expect(at(48).bought).toBe(kraken.buy.share.at(-1));
+test("fill estimates are for orders left up for a day", () => {
+  const kraken = fills.items.SHARD_KRAKEN, day = fills.hours.indexOf(24);
+  expect(findItems(market, trips[0]!).find((item) => item.name === "Shard Kraken")!.exits[0]).toMatchObject({ bought: kraken.buy.share[day], nothing: kraken.buy.nothing[day], everything: kraken.buy.everything[day], sold: kraken.sell.share[day] });
 });
 
 test("an item without its own estimate gets the average", () => {
@@ -104,32 +100,59 @@ const recommended = (trip: (typeof trips)[number], npcSales = 0, from = market) 
   const items = findItems(from, trip), held = { slots: 0, coins: 0, npcSales, offers: 0 };
   return recommend(approaches.map((approach) => makePlan(approach, items, trip, { held })), trip).approach;
 };
-const mostCoins = (hours: number, slots: number) => [50, 100, 150, 200, 250, 300, 350, 400, 450].filter((coins) => recommended({ coins, slots, hours }) === "npc").at(-1) ?? 0;
+const mostCoins = (slots: number) => [50, 100, 200, 300, 400, 500, 600, 800, 1000, 1100].filter((coins) => recommended({ coins, slots }) === "npc").at(-1) ?? 0;
 
 test("NPC only is recommended up to the budgets where it earned the most", () => {
-  const rows = [4, 10, 24].map((hours) => [14, 21, 28].map((slots) => mostCoins(hours, slots)));
-  expect(rows).toEqual([[100, 100, 100], [400, 300, 200], [400, 400, 400]]);
+  expect([14, 21, 28].map(mostCoins)).toEqual([100, 100, 100]);
 });
 
-test("trips and slots between the tested ones use the lower budget", () => {
-  expect([7, 9.5, 12, 23.5].map((hours) => mostCoins(hours, 14))).toEqual([100, 100, 400, 400]);
-  expect([1, 15, 22].map((slots) => mostCoins(10, slots))).toEqual([400, 300, 200]);
-  expect([0.5, 3.5, 24.5, 48].map((hours) => mostCoins(hours, 14))).toEqual([0, 0, 0, 0]);
-});
-
-test("NPC only isn't recommended when nothing sells to an NPC, or today's limit is used up", () => {
-  const trip = { coins: 200, slots: 14, hours: 10 };
+test("NPC only isn't recommended when nothing sells to an NPC, or unsold items use up the limit", () => {
+  const trip = { coins: 100, slots: 14 };
   expect(recommended(trip, 0, exampleMarket({ offer: { sell: 120 } }))).toBe("steady");
-  expect([0, 400e6, NPC_LIMIT].map((sold) => recommended(trip, sold))).toEqual(["npc", "npc", "steady"]);
+  expect([0, 400e6, NPC_LIMIT].map((waiting) => recommended(trip, waiting))).toEqual(["npc", "npc", "steady"]);
 });
 
-test("sell offers need 3%, or 5% for trips over 24 hours, and NPC sales 2%", () => {
-  const example = exampleMarket({ thin: { sell: 103.7 }, middling: { sell: 105.2 }, npc: { exit: "npc", sell: 102.5 } });
-  const why = (hours: number, id: string) => find("profit", example, { ...small, hours }, id).why;
-  expect(why(10, "thin")).toBe("Margin under 3%");
-  expect([find("profit", example, small, "middling").group, find("profit", example, { ...small, hours: 24 }, "middling").group]).toEqual(["buy", "buy"]);
-  expect(why(24.5, "middling")).toBe("Margin under 5%");
-  expect([10, 48].map((hours) => find("profit", example, { ...small, hours }, "npc").group)).toEqual(["buy", "buy"]);
+test("sell offers need 3%, and NPC sales 2%", () => {
+  const example = exampleMarket({ thin: { sell: 103.7 }, middling: { sell: 105.2 }, npc: { exit: "npc", sell: 102.5 }, thinNpc: { exit: "npc", sell: 101.5 } });
+  const why = (id: string) => find("profit", example, small, id).why;
+  expect([why("thin"), why("thinNpc")]).toEqual(["Margin under 3%", "Margin under 2%"]);
+  expect([find("profit", example, small, "middling").group, find("profit", example, small, "npc").group]).toEqual(["buy", "buy"]);
+});
+
+test("sell offers need 500 trades an hour, and NPC sales don't", () => {
+  const example = exampleMarket({ busy: { sell: 120, trades: 500 }, slow: { sell: 120, trades: 499 }, slowNpc: { exit: "npc", sell: 110, trades: 499 } });
+  expect([find("profit", example, small, "busy").group, find("profit", example, small, "slowNpc").group]).toEqual(["buy", "buy"]);
+  expect(find("profit", example, small, "slow")).toMatchObject({ group: "next", why: "Under 500 trades an hour" });
+  // A slow item can still go to an NPC.
+  example.flips.push({ ...example.flips[1]!, exit: "npc", sell: 105, net: 105, margin: 0.05 });
+  expect(find("steady", example, small, "slow")).toMatchObject({ group: "buy", exit: "npc" });
+});
+
+/** A flip whose price stood at 100 (to buy) and 120 (to sell) until yesterday, with today's top buy order and lowest sell offer. */
+function changedToday(exit: "npc" | "offer", topBuy: number, lowestSell: number, yesterday = [100, 120]) {
+  const example = exampleMarket({ item: { exit, sell: 120 } });
+  example.history.item!.splice(-1, 1, yesterday[0]!);
+  example.asks.item!.splice(-1, 1, yesterday[1]!);
+  example.book.item = [[[topBuy, 500]], [[lowestSell, 500]]];
+  return unusualPrice(example, { id: "item", exit });
+}
+test("a price 15% from usual gets a note, if that's new since yesterday", () => {
+  expect(changedToday("offer", 100, 144)).toEqual({ side: "sell", by: expect.closeTo(0.2), warn: true });
+  expect(changedToday("offer", 100, 96)).toEqual({ side: "sell", by: expect.closeTo(-0.2), warn: false });
+  expect(changedToday("npc", 80, 120)).toEqual({ side: "buy", by: expect.closeTo(-0.2), warn: true });
+  // Too small, already so yesterday, or a side that said nothing about profit.
+  expect([changedToday("offer", 100, 137), changedToday("offer", 100, 103), changedToday("offer", 100, 144, [100, 130]), changedToday("npc", 120, 120), changedToday("npc", 100, 150), changedToday("offer", 80, 120)]).toEqual(Array(6).fill(null));
+});
+
+test("a price gets no note without yesterday's price or ten days of them", () => {
+  const example = exampleMarket({ item: { sell: 120 } }), note = () => unusualPrice(example, { id: "item", exit: "offer" });
+  example.book.item = [[[100, 500]], [[150, 500]]];
+  expect(note()).not.toBeNull();
+  const { asks, dates } = example;
+  example.asks = { item: asks.item!.map((ask, day) => (day < asks.item!.length - 9 ? null : ask)) };
+  expect(note()).toBeNull();
+  Object.assign(example, { asks, dates: dates.map((_, day) => dates[day - 1] ?? "2026-09-30") });
+  expect(note()).toBeNull();
 });
 
 test("a flip that is expected to lose on leftovers is never picked, and limits the price", () => {
@@ -176,7 +199,7 @@ test("totals with usual margins only", () => {
     const plan = makePlan(approach, findItems(market, trips[0]!), trips[0]!, { usualOnly: true });
     return [plan.chosen.length, Math.round(plan.expected / 1e5) / 10];
   });
-  expect(totals).toEqual([[17, 39.1], [12, 29.1], [21, 53.1]]);
+  expect(totals).toEqual([[8, 42.3], [9, 29.9], [16, 62.8]]);
 });
 
 test("Chimera I is left alone after its one-month fall", () => {
@@ -213,12 +236,12 @@ test("a price below the listed one has no estimate, because it starts behind the
   expect(atPrice(lower, flip.buy)).toEqual(flip);
 });
 
-test.each([0.5, 10, 24, 48])("the price limit is where the planner stops picking a flip: %d hours", (hours) => {
-  const trip = { ...trips[0]!, hours };
+test("the price limit is where the planner stops picking a flip", () => {
+  const trip = trips[0]!;
   for (const approach of approaches)
     for (const flip of makePlan(approach, findItems(market, trip), trip).chosen) {
       const limit = highestBuy(flip, approach), at = atPrice(flip, limit), over = atPrice(flip, limit + 0.2);
-      const least = flip.exit === "npc" ? 0.02 : hours > 24 ? 0.05 : 0.03;
+      const least = flip.exit === "npc" ? 0.02 : 0.03;
       expect(limit).toBeGreaterThanOrEqual(flip.buy);
       expect(at.margin).toBeGreaterThanOrEqual(least);
       expect(at.expected).toBeGreaterThan(0);
@@ -230,7 +253,7 @@ test.each([0.5, 10, 24, 48])("the price limit is where the planner stops picking
 test("a placed order keeps its price, units and room when prices and settings change", () => {
   const trip = trips[0]!, order = { ...makePlan("steady", findItems(market, trip), trip).chosen[0]!, placedAt: market.taken };
   const placed = new Map([[order.id, order]]), later = taxed(movedMarket(market, moves, 20), 1);
-  for (const next of [trip, { coins: 1000, slots: 5, hours: 2 }])
+  for (const next of [trip, { coins: 1000, slots: 5 }])
     for (const approach of approaches) {
       const plan = makePlan(approach, findItems(later, next), next, { placed });
       expect(plan.chosen.find((flip) => flip.id === order.id)).toEqual(order);
@@ -243,7 +266,7 @@ test("a placed order keeps its price, units and room when prices and settings ch
 
 const holdingOf = (flip: Flip, change: Partial<Holding> = {}): Holding => ({ key: "one", order: { ...flip, placedAt: market.taken }, units: flip.units, way: flip.exit, asking: null, listedAt: null, ...change });
 const krakenOrder = () => makePlan("steady", findItems(market, trips[0]!), trips[0]!).chosen.find((flip) => flip.name === "Shard Kraken")!;
-const route = (holding: Holding, way: Way, npcLeft = 500e6) => waysToSell(market, holding, 10, npcLeft).find((other) => other.way === way);
+const route = (holding: Holding, way: Way, npcLeft = 500e6) => waysToSell(market, holding, npcLeft).find((other) => other.way === way);
 
 test("a new sell offer starts 0.1 under the lowest one and is taxed", () => {
   const order = krakenOrder(), offer = route(holdingOf(order), "offer")!, lowest = market.book[order.id]![1][0]![0];
@@ -264,11 +287,11 @@ test("a sell offer has an estimate if it started as the lowest, even after other
 
 test("selling now works down the buy orders and stops where they end", () => {
   const order = krakenOrder(), book: Market = { ...market, book: { ...market.book, [order.id]: [[[100, 10], [90, 10]], []] } };
-  const now = (units: number) => waysToSell(book, holdingOf(order, { units }), 10, 500e6).find((other) => other.way === "now")!;
+  const now = (units: number) => waysToSell(book, holdingOf(order, { units }), 500e6).find((other) => other.way === "now")!;
   expect(now(15).each).toBeCloseTo(((10 * 100 + 5 * 90) / 15) * 0.98875, 5);
   expect(now(50).units).toBe(20);
   // Nobody is selling, so there is no price to undercut.
-  expect(waysToSell(book, holdingOf(order), 10, 500e6).map((other) => other.way)).toEqual(["now"]);
+  expect(waysToSell(book, holdingOf(order), 500e6).map((other) => other.way)).toEqual(["now"]);
 });
 
 test("an NPC takes no tax and no more than today's limit allows", () => {
@@ -294,8 +317,8 @@ test("tax follows the Flipper level and the mayor, and never touches NPC sales",
   const derpy = taxed({ ...example, taxTimes: 4 }, 1), [offer, npc] = findItems(derpy, small).map((item) => item.exits[0]!);
   expect(offer!.net).toBeCloseTo(120 * 0.955, 8);
   expect(offer!.usualMargin).toBeCloseTo(120 * 0.955 / 100 - 1, 8);
-  // 400 bought, 200 sold, and 200 leftovers taxed as well.
-  expect(offer!.expected).toBeCloseTo(200 * 120 * 0.955 + 200 * 99.9 * 0.955 - 400 * 100, 6);
+  // 960 bought, 480 sold, and 480 leftovers taxed as well.
+  expect(offer!.expected).toBeCloseTo(480 * 120 * 0.955 + 480 * 99.9 * 0.955 - 960 * 100, 6);
   expect(npc!.net).toBe(110);
 });
 
@@ -317,15 +340,15 @@ test("a missing noon falls back to an earlier one, and an item with neither is l
 
 test("an item that has left the market still sells to an NPC, or at a price the player types", () => {
   const { book: { [krakenOrder().id]: _, ...book } } = market, gone = { ...market, book };
-  expect(waysToSell(gone, holdingOf(krakenOrder()), 10, 500e6)).toEqual([]);
-  expect(waysToSell(gone, holdingOf(krakenOrder(), { asking: 200000 }), 10, 500e6)).toMatchObject([{ way: "offer", price: 200000, expected: null }]);
+  expect(waysToSell(gone, holdingOf(krakenOrder()), 500e6)).toEqual([]);
+  expect(waysToSell(gone, holdingOf(krakenOrder(), { asking: 200000 }), 500e6)).toMatchObject([{ way: "offer", price: 200000, expected: null }]);
 });
 
 test("sell offers stop at 1B coins of items, counting those already held", () => {
-  const example = exampleMarket({ first: { sell: 130 }, second: { sell: 125 } }), trip = { coins: 100000, slots: 21, hours: 10 };
-  // 500 units of each list for 65,000 and 62,500 coins.
+  const example = exampleMarket({ first: { sell: 130 }, second: { sell: 125 } }), trip = { coins: 100000, slots: 21 };
+  // 1,200 units of each list for 156,000 and 150,000 coins.
   const plan = (offers: number) => makePlan("profit", findItems(example, trip), trip, { held: { slots: 0, coins: 0, npcSales: 0, offers } });
-  expect(plan(OFFER_LIMIT - 127500).chosen.map((flip) => flip.units)).toEqual([500, 500]);
-  expect(plan(OFFER_LIMIT - 65000 - 31250).chosen.map((flip) => [flip.id, flip.units])).toEqual([["first", 500], ["second", 250]]);
-  expect(plan(OFFER_LIMIT - 65000).rest).toMatchObject([{ id: "second", why: "1B sell offer limit used up" }]);
+  expect(plan(OFFER_LIMIT - 306000).chosen.map((flip) => flip.units)).toEqual([1200, 1200]);
+  expect(plan(OFFER_LIMIT - 156000 - 75000).chosen.map((flip) => [flip.id, flip.units])).toEqual([["first", 1200], ["second", 600]]);
+  expect(plan(OFFER_LIMIT - 156000).rest).toMatchObject([{ id: "second", why: "1B sell offer limit used up" }]);
 });

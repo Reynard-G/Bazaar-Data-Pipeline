@@ -12,8 +12,8 @@ async function placeThree() {
 
 test("a reload brings back orders, settings and the same plan", async () => {
   const page = await open();
-  page.trip.hours = 8;
-  page.usualOnly.value = true;
+  page.trip.coins = 900;
+  page.usualOnly.value = false;
   page.approach.value = "profit";
   page.toggleSkipped(page.shown.value.chosen[4]!.id);
   for (let order = 0; order < 3; order++) page.place(page.current.value!);
@@ -23,8 +23,18 @@ test("a reload brings back orders, settings and the same plan", async () => {
   const again = await open();
   expect([...again.placed.values()]).toEqual([...page.placed.values()]);
   expect([...again.skipped]).toEqual([...page.skipped]);
-  expect([again.trip.hours, again.usualOnly.value, again.approach.value]).toEqual([8, true, "profit"]);
+  expect([again.trip.coins, again.usualOnly.value, again.approach.value]).toEqual([900, false, "profit"]);
   expect(picks(again)).toEqual(picks(page));
+});
+
+test("a save from before the usual margins filter was on by default turns it on once", async () => {
+  await placeThree();
+  changeSave((saved) => Object.assign(saved, { usualOnly: false, trip: { ...saved.trip, hours: 10 } }));
+  const page = await open();
+  expect([page.usualOnly.value, page.placed.size]).toEqual([true, 3]);
+  page.usualOnly.value = false;
+  await nextTick();
+  expect((await open()).usualOnly.value).toBe(false);
 });
 
 test("newer prices remake the plan around the orders already placed", async () => {
@@ -115,10 +125,11 @@ test("a save it can't read is never overwritten without a copy", async () => {
 });
 
 test.each(["steady", "npc", "profit"] as const)("every order the page suggests can be read back: %s", async (approach) => {
-  for (const hours of [0.5, 10, 48]) {
+  for (const coins of [50, 5000]) {
     store.clear();
     const page = await open();
-    Object.assign(page.trip, { coins: 5000, slots: 28, hours });
+    Object.assign(page.trip, { coins, slots: 28 });
+    page.usualOnly.value = false;
     page.approach.value = approach;
     for (const flip of page.shown.value.chosen) page.place(flip);
     await nextTick();
@@ -142,11 +153,11 @@ test("the page says when it can't save", async () => {
 
 test("a new trip clears orders and skips, keeps the settings, and can be undone", async () => {
   const page = await placeThree(), placed = [...page.placed.values()];
-  page.trip.hours = 6;
+  page.trip.coins = 600;
   const skipped = page.shown.value.chosen.at(-1)!.id;
   page.toggleSkipped(skipped);
   page.startNewTrip();
-  expect([page.placed.size, page.skipped.size, page.trip.hours]).toEqual([0, 0, 6]);
+  expect([page.placed.size, page.skipped.size, page.trip.coins]).toEqual([0, 0, 600]);
   page.undoNewTrip();
   expect([...page.placed.values()]).toEqual(placed);
   expect([...page.skipped]).toEqual([skipped]);
@@ -157,9 +168,9 @@ test("a new trip clears orders and skips, keeps the settings, and can be undone"
 });
 
 test("switching approach keeps placed orders in the plan", async () => {
-  const page = await open(), kraken = page.shown.value.chosen.find((flip) => flip.name === "Shard Kraken")!;
-  page.place(kraken);
+  const page = await open(), mycelium = page.shown.value.chosen.find((flip) => flip.name === "Enchanted Mycelium")!;
+  page.place(mycelium);
   page.approach.value = "npc";
-  expect(page.shown.value.chosen.some((flip) => flip.id === kraken.id)).toBe(true);
+  expect(page.shown.value.chosen.some((flip) => flip.id === mycelium.id)).toBe(true);
   expect(page.shown.value.chosen.length).toBeLessThanOrEqual(page.trip.slots);
 });

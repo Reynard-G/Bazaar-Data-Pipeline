@@ -9,10 +9,10 @@ const { shown, plans, best, current, placed, checkedPrices, isOutbid, topBuy, ol
 const picks = () => shown.value.chosen.map((flip) => [flip.id, flip.units]);
 
 test("a typed price never switches the recommended approach", () => {
-  const kraken = shown.value.chosen.find((flip) => flip.name === "Shard Kraken")!, others = picks();
+  const mycelium = shown.value.chosen.find((flip) => flip.name === "Enchanted Mycelium")!, others = picks();
   expect(best.value.approach).toBe("steady");
   // Over half as much again, this order loses enough to drop Balanced below NPC only.
-  checkPrice(kraken, kraken.buy * 1.5);
+  checkPrice(mycelium, mycelium.buy * 1.5);
   expect(shown.value.low).toBeLessThan(plans.value.find((plan) => plan.approach === "npc")!.low);
   expect(best.value.approach).toBe("steady");
   expect(shown.value.approach).toBe("steady");
@@ -21,10 +21,10 @@ test("a typed price never switches the recommended approach", () => {
 });
 
 test("the total leaves out an order typed below the listed price", () => {
-  const kraken = shown.value.chosen.find((flip) => flip.name === "Shard Kraken")!, before = shown.value.expected;
-  checkPrice(kraken, kraken.buy * 0.99);
-  expect(shown.value.chosen.find((flip) => flip.id === kraken.id)!.expected).toBeNull();
-  expect(shown.value.expected).toBeCloseTo(before - kraken.expected!, 0);
+  const mycelium = shown.value.chosen.find((flip) => flip.name === "Enchanted Mycelium")!, before = shown.value.expected;
+  checkPrice(mycelium, mycelium.buy * 0.99);
+  expect(shown.value.chosen.find((flip) => flip.id === mycelium.id)!.expected).toBeNull();
+  expect(shown.value.expected).toBeCloseTo(before - mycelium.expected!, 0);
   checkedPrices.clear();
 });
 
@@ -32,12 +32,12 @@ test("a session of placing, updating and moving orders", async () => {
   const start = picks(), totals = plans.value.map((plan) => plan.low);
 
   // Working through the plan as suggested changes nothing else, including the approach comparison.
-  for (let order = 0; order < 8; order++) {
+  for (let order = 0; order < 5; order++) {
     place(current.value!);
     expect(picks()).toEqual(start);
     expect(shown.value.low).toBeCloseTo(Math.max(...totals), 0);
   }
-  expect([...placed.keys()]).toEqual(start.slice(0, 8).map(([id]) => id));
+  expect([...placed.keys()]).toEqual(start.slice(0, 5).map(([id]) => id));
 
   // A price from the game changes that order only.
   const next = current.value!;
@@ -65,7 +65,7 @@ test("a session of placing, updating and moving orders", async () => {
   expect(isOutbid(placed.get(outbid.id)!)).toBe(false);
 
   // Changing the trip keeps placed orders. Undoing one hands it back to the market price.
-  trip.hours = 2;
+  trip.coins = 500;
   for (const id of placed.keys()) expect(shown.value.chosen.some((flip) => flip.id === id)).toBe(true);
   undoPlaced(outbid.id);
   expect(placed.has(outbid.id)).toBe(false);

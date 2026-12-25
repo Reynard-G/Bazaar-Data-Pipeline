@@ -2,7 +2,7 @@ import type { Locator } from "@playwright/test";
 import { expect, look, neverSays, says, test } from "./planner";
 
 test("the list compares the approaches and shows likely results", look, async ({ planner }) => {
-  await says(planner.approaches, "Balanced (recommended) +47.1M", "NPC only +29.1M", "Highest profit +58.0M");
+  await says(planner.approaches, "Balanced (recommended) +42.3M", "NPC only +29.9M", "Highest profit +62.8M");
   const heads = planner.page.locator(".grid thead");
   await says(heads, "Likely to get", "Expected profit");
   await neverSays(heads, "drop", "all sells");
@@ -10,10 +10,10 @@ test("the list compares the approaches and shows likely results", look, async ({
 });
 
 test("a smaller budget recommends NPC only, and says why", look, async ({ planner }) => {
-  await planner.enter("Coins, million", 200);
+  await planner.enter("Coins, million", 100);
   await says(planner.approaches, "NPC only (recommended)");
   await expect(planner.page.locator(".modes [data-state=checked]")).toContainText("NPC only");
-  await planner.expectHelp(planner.page.locator(".toolbar"), "Approach", "NPC only earned the most with smaller budgets", "sell offers have earned less of theirs");
+  await planner.expectHelp(planner.page.locator(".toolbar"), "Approach", "NPC only earned the most with up to 100M coins", "If you only come back once a day", "sell offers have earned less of theirs");
   await planner.expectGoodLook();
 });
 
@@ -39,9 +39,9 @@ const rightEdges = (order: Locator) =>
     }));
 
 test("an order shows how much is likely to fill and sell", look, async ({ planner }) => {
-  await planner.open("Shard Kraken");
-  await says(planner.order, "about 180 (59%)", "19% nothing", "31% some", "50% all", "about 120 (67%)", "if you give it another 10 hours", "if prices hold +4.1M");
-  await says(planner.order, "If every unit fills and sells", "+10.6M", "+7.1M");
+  await planner.open("Enchanted Mycelium");
+  await says(planner.order, "about 26,000 (80%)", "5% nothing", "19% some", "76% all", "about 20,000 (77%)", "if your sell offer stays up for a day", "if prices hold +4.8M");
+  await says(planner.order, "If every unit fills and sells", "+7.9M", "+4.2M");
   await planner.expectProfitInView();
   const edges = await rightEdges(planner.order);
   expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(0.2);
@@ -49,59 +49,61 @@ test("an order shows how much is likely to fill and sell", look, async ({ planne
 });
 
 test("help fits on screen and closes", async ({ planner }) => {
-  await planner.open("Shard Kraken");
+  await planner.open("Enchanted Mycelium");
   await planner.expectHelp(planner.order, "Likely to get");
   await planner.expectHelp(planner.order, "Likely to sell");
-  await planner.expectHelp(planner.order, "Expected profit", "about half of this with 1B coins, and 55–65% with 300M. NPC only earned 70–80%");
+  await planner.expectHelp(planner.order, "Expected profit", "Balanced earned 65–76% of this, Highest profit 63–78% and NPC only 72–80%");
   await planner.expectHelp(planner.order, "If every unit fills and sells");
 });
 
 test("a price below the top order has no estimate and leaves the total", look, async ({ planner }) => {
-  await planner.open("Shard Kraken");
-  await planner.enter("Your price", 158000);
-  await says(planner.order, "No estimate", "Estimates start at 158,927.4");
+  await planner.open("Enchanted Mycelium");
+  await planner.enter("Your price", 1500);
+  await says(planner.order, "No estimate", "Estimates start at 1,538.0");
   await neverSays(planner.order, "nothing", "Likely to sell");
   await planner.expectGoodLook();
   await planner.back();
   await says(planner.status, "1 not in the expected profit");
-  await says(planner.approaches, "+43.0M");
-  await says(planner.row("Shard Kraken"), "No estimate at this price");
-  await planner.open("Shard Kraken");
-  await planner.enter("Your price", 158927.4);
-  await says(planner.order, "about 180 (59%)");
+  await says(planner.approaches, "+37.5M");
+  await says(planner.row("Enchanted Mycelium"), "No estimate at this price");
+  await planner.open("Enchanted Mycelium");
+  await planner.enter("Your price", 1538);
+  await says(planner.order, "about 26,000 (80%)");
 });
 
 test("a price over the limit warns without switching the approach", async ({ planner }) => {
-  await planner.open("Shard Kraken");
-  await planner.enter("Your price", 240000);
+  await planner.open("Enchanted Mycelium");
+  await planner.enter("Your price", 1700);
   await says(planner.order, "is too much for this flip");
   await expect(planner.page.locator(".modes [data-state=checked]")).toContainText("Balanced (recommended)");
 });
 
 test("an NPC order has no chance of selling to show", async ({ planner }) => {
   await planner.open("Enchanted Ancient Claw");
-  await says(planner.order, "about 3,500 (62%)", "+9.5M");
+  await says(planner.order, "about 7,000 (62%)", "+18.7M");
   await neverSays(planner.order, "Likely to sell");
 });
 
-test("a placed order keeps the trip length it was placed with", async ({ planner }) => {
-  await planner.place("Shard Kraken");
-  await planner.enter("Hours away", 2);
-  await planner.open("Shard Kraken");
-  await says(planner.order, "another 10 hours");
+test("a price that left its usual level since yesterday is pointed out", look, async ({ planner }) => {
+  await planner.page.getByRole("checkbox", { name: "Usual margins only" }).uncheck();
+  await expect(planner.row("Enchanted Raw Cod")).toContainText("Sell price 17% above usual");
+  await planner.open("Enchanted Raw Cod");
+  await says(planner.page.locator(".bar .alert"), "The lowest sell offer is 17% above usual, and that’s new since yesterday. Flips like this earned less.");
+  await planner.expectGoodLook();
 });
 
-test("trips over a day need a 5% margin", async ({ planner }) => {
-  const list = planner.page.locator(".grid");
-  await expect(list).not.toContainText("Margin under 5%");
-  await planner.enter("Hours away", 30);
-  await expect(list).toContainText("Margin under 5%");
+test("an item left alone gives that reason, not the change since yesterday", async ({ planner }) => {
+  await planner.press(/Leave alone/);
+  await planner.open("Precursor Gear");
+  await says(planner.page.locator(".bar"), "Down 25% in a month");
+  await neverSays(planner.page.locator(".bar"), "since yesterday");
 });
 
 test("notes name each risk, and items that moved 20% are left alone", look, async ({ planner }) => {
-  await expect(planner.row("Sulphuric Coal")).toContainText("25% chance of nothing");
+  await expect(planner.row("Sulphuric Coal")).toContainText("22% chance of nothing");
   await planner.choose("Highest profit");
-  await expect(planner.row("Precursor Apparatus")).toContainText("Loses if prices drop, 21% chance of nothing");
+  await expect(planner.row("Whale Bait")).toContainText("Loses if prices drop");
+  await expect(planner.row("Refined Diamond")).toContainText("Under 500 trades an hour");
   await planner.press(/Leave alone/);
   await says(planner.page.locator(".grid"), "moved 20% or more recently");
   await expect(planner.row("Chimera I")).toContainText("Down 34% in a month");
