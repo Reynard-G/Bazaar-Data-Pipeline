@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { nextTick } from "vue";
-import { changeSave, open, type Page } from "./testPage";
+import { changeSave, open, type Page, nextUnplaced } from "./testPage";
 
 const HOUR = 36e5;
 function placeNamed(page: Page, name: string) {
@@ -38,7 +38,7 @@ test("an order that got nothing frees everything", async () => {
 
 test("collecting moves through the placed orders, then on to selling", async () => {
   const page = await open();
-  for (let order = 0; order < 3; order++) page.place(page.current.value!);
+  for (let order = 0; order < 3; order++) page.place(nextUnplaced(page));
   const [first, second, third] = [...page.placed.keys()];
   page.collect(first!);
   expect(page.pickedId.value).toBe(second);

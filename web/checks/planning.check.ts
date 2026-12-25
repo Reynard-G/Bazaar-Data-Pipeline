@@ -119,9 +119,35 @@ test("notes name each risk, and items that moved 20% are left alone", look, asyn
 });
 
 test("a full NPC limit is said once, not on every row", look, async ({ planner }) => {
-  await expect(planner.page.locator(".grid tr.group", { hasText: "Next in line" })).toContainText("The daily NPC limit is used up, so no more NPC sales fit.");
+  await expect(planner.page.locator(".grid tr.group", { hasText: "Next in line" })).toContainText("NPC flips here fit if you skip others that sell to an NPC.");
   await expect(planner.row("Fine Topaz Gemstone")).toBeVisible();
   await neverSays(planner.page.locator(".grid"), "Daily NPC limit used up");
+  await planner.expectGoodLook();
+});
+
+test("any item can be placed, and the plan fits around it", look, async ({ planner }) => {
+  await planner.open("Fine Topaz Gemstone");
+  await says(planner.order.locator("xpath=../.."), "Not in the plan");
+  await planner.expectGoodLook();
+  await planner.press("I placed this");
+  await expect(planner.page.getByRole("heading", { level: 1 })).toHaveText("Fine Topaz Gemstone");
+  await says(planner.page.locator(".bar"), "In the plan");
+  await neverSays(planner.page.locator(".bar"), "Next", "Previous");
+  await planner.expectGoodLook();
+  await planner.back();
+  await says(planner.status, "1 of");
+  await neverSays(planner.status, "over");
+  // This one order fills the whole limit, so skipping others wouldn't help.
+  await says(planner.page.locator(".grid"), "uses up the NPC limit");
+  await neverSays(planner.page.locator(".grid"), "fit if you skip others");
+});
+
+test("an item with no room left says so", look, async ({ planner }) => {
+  await planner.enter("Order slots", 1);
+  await planner.place("Enchanted Cactus Green");
+  await planner.open("Fine Topaz Gemstone");
+  await says(planner.order, "There’s no room for this");
+  await expect(planner.page.getByRole("button", { name: "I placed this" })).toHaveCount(0);
   await planner.expectGoodLook();
 });
 

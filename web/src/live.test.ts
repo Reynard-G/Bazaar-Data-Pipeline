@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { nextTick } from "vue";
 import { helpFor } from "./help";
 import type { Market } from "./planner";
-import { open, SAVE, store } from "./testPage";
+import { open, SAVE, store, nextUnplaced } from "./testPage";
 
 const MINUTE = 6e4, HOUR = 60 * MINUTE;
 afterEach(() => void vi.useRealTimers());
@@ -11,7 +11,7 @@ test("ages, order times and expiry follow the server's time, not this computer's
   // This computer's clock is years behind.
   vi.useFakeTimers({ now: Date.UTC(2020, 0, 1) });
   const page = await open(), { taken } = page.market.value;
-  page.place(page.current.value!);
+  page.place(nextUnplaced(page));
   expect([...page.placed.values()][0]!.placedAt).toBe(taken + 1e4);
   expect([page.age.value, page.pricesAreOld.value]).toEqual(["just now", false]);
   await vi.advanceTimersByTimeAsync(6 * MINUTE);

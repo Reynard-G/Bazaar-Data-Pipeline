@@ -1,5 +1,5 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
-import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, recommend, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
+import { atPrice, atTax, buyReason, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, recommend, roomLeft, taxed, unitsThatFit, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
 import { readSave, SAVE_VERSION, type Saved } from "./saved";
 
 export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "NPC only", profit: "Highest profit" };
@@ -116,8 +116,17 @@ const madePlans = computed(() => {
 });
 // A price typed from the game changes that order only, for the same reason.
 const plans = computed(() =>
-  madePlans.value.map((plan) => withTotals({ ...plan, chosen: plan.chosen.map((flip) => placed.has(flip.id) ? atTax(placed.get(flip.id)!, market.value.kept) : (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip)) })),
+  madePlans.value.map((plan) => withTotals({
+    ...plan,
+    chosen: plan.chosen.map((flip) => (placed.has(flip.id) ? atTax(placed.get(flip.id)!, market.value.kept) : atTypedPrice(flip))),
+    rest: plan.rest.map((flip) => sizedToFit(atTypedPrice(flip))),
+  })),
 );
+const atTypedPrice = (flip: Flip) => (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip);
+const room = computed(() => roomLeft(trip, held.value, [...placed.values()]));
+/** Whether an item outside the plan can be placed beside the orders already placed. The plan gives way to it. */
+const fits = (flip: Flip) => room.value.slots > 0 && unitsThatFit(flip, room.value) >= 1;
+const sizedToFit = (flip: Flip) => (fits(flip) ? atPrice({ ...flip, units: unitsThatFit(flip, room.value) }, flip.buy) : flip);
 // Judged on the plans as made, so typing or placing a price can't switch the approach on screen.
 const best = computed(() => plans.value[madePlans.value.indexOf(recommend(madePlans.value, trip))]!);
 const shown = computed(() => plans.value.find((plan) => plan.approach === ownChoice.value) ?? best.value);
@@ -125,10 +134,10 @@ const approach = computed<Approach>({ get: () => shown.value.approach, set: (val
 const flips = computed(() => [...shown.value.chosen, ...shown.value.rest]);
 const picked = computed(() => flips.value.find((flip) => flip.id === pickedId.value) ?? null);
 const current = computed(() => picked.value ?? flips.value[0] ?? null);
-const position = computed(() => shown.value.chosen.findIndex((flip) => flip.id === current.value?.id));
+const inPlan = computed(() => shown.value.chosen.some((flip) => flip.id === current.value?.id));
 
 const limit = (flip: Flip) => highestBuy(flip, shown.value.approach);
-const isOverLimit = (flip: Flip) => !placed.has(flip.id) && flip.group === "buy" && flip.buy > limit(flip);
+const isOverLimit = (flip: Flip) => !placed.has(flip.id) && (flip.group === "buy" || checkedPrices.has(flip.id)) && flip.buy > limit(flip);
 const topBuy = (id: string) => market.value.book[id]?.[0][0]?.[0] ?? 0;
 /** False once an item has left the market data, when nothing can be said about rival orders. */
 const hasPrice = (id: string) => id in market.value.book;
@@ -154,15 +163,14 @@ const groups = computed(() =>
 const sortBy = (key: SortKey) => (sortKey.value = sortKey.value === key ? null : key);
 
 const neighbour = (id: string, by: number) => shown.value.chosen[shown.value.chosen.findIndex((flip) => flip.id === id) + by]?.id;
-function step(by: number) {
-  if (current.value) pickedId.value = neighbour(current.value.id, by) ?? current.value.id;
-}
 function place(flip: Flip) {
-  const following = shown.value.chosen.slice(position.value + 1).find((other) => !placed.has(other.id))?.id;
-  placed.set(flip.id, { ...flip, placedAt: time.value });
+  const wasInPlan = shown.value.chosen.some((other) => other.id === flip.id);
+  placed.set(flip.id, { ...flip, group: "buy", why: buyReason(flip), placedAt: time.value });
   checkedPrices.delete(flip.id);
+  skipped.delete(flip.id);
   cleared.value = null;
-  pickedId.value = following ?? flip.id;
+  if (!wasInPlan) remakePlan();
+  pickedId.value = flip.id;
 }
 /** The player has claimed this order in game. What they got moves to the Sell list, and the rest frees its coins. */
 function collect(id: string, units = placed.get(id)!.units) {
@@ -354,8 +362,8 @@ if (typeof window !== "undefined")
   });
 
 export const usePlanner = () => ({
-  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
+  plans, best, shown, approach, picked, current, inPlan, fits, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
+  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,
   pick: (key: string) => (pickedKey.value = key),

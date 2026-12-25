@@ -292,12 +292,25 @@ export function findItems(market: Market, trip: Trip): Item[] {
   return [...items.values()];
 }
 
-const buyReason = (flip: Flip) => (flip.exit === "npc" ? "NPC sale" : (flip.low ?? 0) > 0 ? "Sell offer" : "Loses if prices drop");
+export const buyReason = (flip: Flip) => (flip.exit === "npc" ? "NPC sale" : (flip.low ?? 0) > 0 ? "Sell offer" : "Loses if prices drop");
 
 /** The same order at another buy price, such as the one the player sees in game. */
 export function atPrice<Order extends Flip>(flip: Order, buy: number): Order {
   return { ...flip, buy, cost: flip.units * buy, margin: flip.net / buy - 1, ...outcomes(flip, buy) };
 }
+
+/** What placed orders and unsold items leave for more orders. Each exit is in coins of sales. */
+export function roomLeft(trip: Trip, held: Held, placed: Flip[]) {
+  const sales = (exit: Exit) => placed.reduce((total, flip) => total + (flip.exit === exit ? flip.units * flip.sell : 0), 0);
+  return {
+    slots: trip.slots - held.slots - placed.length,
+    coins: trip.coins * 1e6 - held.coins - sum(placed, "cost"),
+    npc: NPC_LIMIT - held.npcSales - sales("npc"),
+    offer: OFFER_LIMIT - held.offers - sales("offer"),
+  };
+}
+/** The most units of this order that fit in what is left. */
+export const unitsThatFit = (flip: Flip, room: ReturnType<typeof roomLeft>) => Math.floor(Math.min(flip.units, room.coins / flip.buy, room[flip.exit] / flip.sell));
 
 /** The same order after a tax change. Tax is charged on the sale, so it reaches orders placed before it. */
 export const atTax = <Order extends Flip>(flip: Order, kept: number): Order =>
@@ -395,13 +408,9 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
   const fill = (rank: (flip: Flip) => number) => {
     // Placed orders already hold their coins, slots and NPC allowance.
     const chosen: Flip[] = [...placed.values()], rest: Flip[] = [];
-    let coins = trip.coins * 1e6 - held.coins - sum(chosen, "cost");
-    const sales = (exit: Exit) => chosen.reduce((total, flip) => total + (flip.exit === exit ? flip.units * flip.sell : 0), 0);
-    // Coins of sales each exit still has room for.
-    const room = { npc: NPC_LIMIT - held.npcSales - sales("npc"), offer: OFFER_LIMIT - held.offers - sales("offer") };
+    const room = roomLeft(trip, held, chosen);
     for (const flip of [...ready].sort((a, b) => rank(b) - rank(a))) {
-      const affordable = Math.floor(coins / flip.buy);
-      const units = Math.floor(Math.min(flip.units, affordable, room[flip.exit] / flip.sell));
+      const affordable = Math.floor(room.coins / flip.buy), units = unitsThatFit(flip, room);
       const why =
         score(flip) < floor ? "Makes very little"
         : chosen.length + held.slots >= trip.slots ? "No order slot left"
@@ -411,7 +420,7 @@ export function makePlan(approach: Approach, items: Item[], trip: Trip, { skippe
         rest.push({ ...flip, why });
         continue;
       }
-      coins -= units * flip.buy;
+      room.coins -= units * flip.buy;
       room[flip.exit] -= units * flip.sell;
       chosen.push({ ...atPrice({ ...flip, units }, flip.buy), group: "buy", why: buyReason(flip) });
     }

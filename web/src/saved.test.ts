@@ -1,11 +1,11 @@
 import { expect, test, vi } from "vitest";
 import { nextTick } from "vue";
-import { changeSave, open, SAVE, store, UNREAD, type Page } from "./testPage";
+import { changeSave, open, SAVE, store, UNREAD, type Page, nextUnplaced } from "./testPage";
 
 const picks = (page: Page) => page.shown.value.chosen.map((flip) => [flip.id, flip.units, flip.buy]);
 async function placeThree() {
   const page = await open();
-  for (let order = 0; order < 3; order++) page.place(page.current.value!);
+  for (let order = 0; order < 3; order++) page.place(nextUnplaced(page));
   await nextTick();
   return page;
 }
@@ -16,8 +16,8 @@ test("a reload brings back orders, settings and the same plan", async () => {
   page.usualOnly.value = false;
   page.approach.value = "profit";
   page.toggleSkipped(page.shown.value.chosen[4]!.id);
-  for (let order = 0; order < 3; order++) page.place(page.current.value!);
-  page.checkPrice(page.current.value!, page.current.value!.buy + 0.5);
+  for (let order = 0; order < 3; order++) page.place(nextUnplaced(page));
+  page.checkPrice(nextUnplaced(page), nextUnplaced(page).buy + 0.5);
   await nextTick();
 
   const again = await open();
@@ -142,11 +142,11 @@ test.each(["steady", "npc", "profit"] as const)("every order the page suggests c
 
 test("the page says when it can't save", async () => {
   const page = await open();
-  page.place(page.current.value!);
+  page.place(nextUnplaced(page));
   await nextTick();
   expect(page.saveFailed.value).toBe(false);
   vi.stubGlobal("localStorage", { setItem: () => { throw new Error("blocked"); } });
-  page.place(page.current.value!);
+  page.place(nextUnplaced(page));
   await nextTick();
   expect(page.saveFailed.value).toBe(true);
 });
@@ -163,7 +163,7 @@ test("a new trip clears orders and skips, keeps the settings, and can be undone"
   expect([...page.skipped]).toEqual([skipped]);
   // Placing an order means the new trip has begun.
   page.startNewTrip();
-  page.place(page.current.value!);
+  page.place(nextUnplaced(page));
   expect(page.cleared.value).toBeNull();
 });
 

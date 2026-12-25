@@ -5,7 +5,7 @@ import { load, trip, usePlanner } from "./usePlanner";
 
 await load(fetchPrices);
 
-const { shown, plans, best, current, placed, checkedPrices, isOutbid, topBuy, oldPrice, checkPrice, place, replace, undoPlaced, updatePrices, canUpdate } = usePlanner();
+const { shown, plans, best, placed, checkedPrices, isOutbid, topBuy, oldPrice, checkPrice, place, replace, undoPlaced, updatePrices, canUpdate } = usePlanner();
 const picks = () => shown.value.chosen.map((flip) => [flip.id, flip.units]);
 
 test("a typed price never switches the recommended approach", () => {
@@ -33,16 +33,16 @@ test("a session of placing, updating and moving orders", async () => {
 
   // Working through the plan as suggested changes nothing else, including the approach comparison.
   for (let order = 0; order < 5; order++) {
-    place(current.value!);
+    place(shown.value.chosen.find((flip) => !placed.has(flip.id))!);
     expect(picks()).toEqual(start);
     expect(shown.value.low).toBeCloseTo(Math.max(...totals), 0);
   }
   expect([...placed.keys()]).toEqual(start.slice(0, 5).map(([id]) => id));
 
   // A price from the game changes that order only.
-  const next = current.value!;
+  const next = shown.value.chosen.find((flip) => !placed.has(flip.id))!;
   checkPrice(next, next.buy * 1.01);
-  expect(current.value!.profit).toBeLessThan(next.profit);
+  expect(shown.value.chosen.find((flip) => flip.id === next.id)!.profit).toBeLessThan(next.profit);
   expect(picks()).toEqual(start);
 
   // New prices replace typed ones, but never the price already paid.

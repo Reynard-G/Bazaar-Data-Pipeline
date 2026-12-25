@@ -14,6 +14,7 @@ export async function open() {
   return { ...preview, ...planner, ...planner.usePlanner() };
 }
 export type Page = Awaited<ReturnType<typeof open>>;
+export const nextUnplaced = (page: Page) => page.shown.value.chosen.find((flip) => !page.placed.has(flip.id))!;
 export const changeSave = (change: (saved: any) => void) => {
   const saved = JSON.parse(store.get(SAVE)!);
   change(saved);

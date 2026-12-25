@@ -17,8 +17,8 @@ import { about, clock, gain, moved, NPC_LIMIT, NPC_LIMIT_USED, percent, price, s
 import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
-  plans, best, shown, approach, picked, current, position, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, step, place, undoPlaced, replace, toggleSkipped,
+  plans, best, shown, approach, picked, current, inPlan, fits, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
+  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
@@ -50,6 +50,11 @@ async function moveRow(by: number) {
 const awayFromUsual = (by: number) => `${wholePercent(Math.abs(by))} ${by > 0 ? "above" : "below"} usual`;
 // A sell offer that already moved 20% is left alone, so that reason comes first.
 const unusual = computed(() => current.value && !(current.value.exit === "offer" && current.value.move) && unusualPrice(market.value, current.value));
+function limitText(flips: Flip[]) {
+  const waiting = flips.filter((flip) => flip.why === NPC_LIMIT_USED);
+  if (!waiting.length) return "";
+  return waiting.some(fits) ? ". NPC flips here fit if you skip others that sell to an NPC." : ". What you’ve placed or still have to sell uses up the NPC limit.";
+}
 function note(flip: Flip): { text: string; warn?: boolean } {
   if (!hasPrice(flip.id)) return { text: "No current price", warn: true };
   if (isOutbid(flip)) return { text: `Outbid, top order is ${price(topBuy(flip.id))}`, warn: true };
@@ -109,7 +114,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                 <th scope="col" class="note"><span>Note</span></th>
               </tr></thead>
               <tbody v-for="group in groups" :key="group.id">
-                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}{{ group.flips.some((flip) => flip.why === NPC_LIMIT_USED) ? ". The daily NPC limit is used up, so no more NPC sales fit." : "" }}{{ group.id === "buy" && keptSlots ? `.${keptSlots}` : "" }}</span></th></tr>
+                <tr class="group"><th colspan="12" scope="rowgroup"><button type="button" :aria-expanded="!folded.has(group.id)" @click="fold(group.id)"><i>{{ folded.has(group.id) ? "▸" : "▾" }}</i>{{ group.title }} <span>{{ group.flips.length }}</span></button><span>{{ group.text }}{{ limitText(group.flips) }}{{ group.id === "buy" && keptSlots ? `.${keptSlots}` : "" }}</span></th></tr>
                 <template v-if="!folded.has(group.id)">
                   <tr v-for="flip in group.flips" :key="flip.id" class="row" :aria-selected="flip.id === current?.id" @click="pickedId = flip.id">
                     <td class="tick"><span :class="{ placed: placed.has(flip.id) }">✓</span></td>
@@ -139,14 +144,13 @@ function note(flip: Flip): { text: string; warn?: boolean } {
           <header class="bar">
             <button type="button" class="link back" @click="pickedId = null">Back to list</button>
             <h1>{{ current.name }}</h1>
-            <span class="where">{{ position >= 0 ? `Order ${position + 1} of ${shown.chosen.length}` : "Not in your plan" }}</span>
+            <span class="where">{{ inPlan ? "In the plan" : "Not in the plan" }}</span>
             <p v-if="unusual" :class="unusual.warn ? 'alert' : 'where'">{{ unusual.side === "sell" ? "The lowest sell offer" : "The top buy order" }} is {{ awayFromUsual(unusual.by) }}, and that’s new since yesterday. {{ unusual.side === "buy" ? "Orders like this got about half as many units, because the price rose again." : unusual.warn ? "Flips like this earned less." : "Flips like this earned more." }}</p>
             <p v-else-if="current.move" :class="current.exit === 'offer' ? 'alert' : 'where'">{{ moved(current.move) }}. {{ current.exit === "npc" ? "The NPC price stays fixed." : current.move.by > 0 ? "Flips like this earned less after a rise." : "Plans that allowed items like this earned the same or less." }}</p>
             <p class="acts">
-              <template v-if="position >= 0"><button type="button" class="press" :disabled="!position" @click="step(-1)">Previous</button><button type="button" class="press" :disabled="position === shown.chosen.length - 1" @click="step(1)">Next</button></template>
-              <button v-if="(position >= 0 && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>
+              <button v-if="(inPlan && !placed.has(current.id)) || skipped.has(current.id)" type="button" class="press" @click="toggleSkipped(current.id)">{{ skipped.has(current.id) ? "Put back" : "Skip" }}</button>
               <template v-if="placed.has(current.id)"><button type="button" class="press" @click="undoPlaced(current.id)">Undo placed</button><button type="button" class="press" @click="collect(current.id, got)">{{ got ? `Collected ${whole(got)}` : "Got nothing" }}</button></template>
-              <button v-else-if="position >= 0" type="button" class="press main" @click="place(current)">I placed this</button>
+              <button v-else-if="inPlan || fits(current)" type="button" class="press main" @click="place(current)">I placed this</button>
             </p>
           </header>
           <div class="detail">
@@ -160,17 +164,17 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                   <button v-if="topBuy(current.id) + 0.1 <= limit(current)" type="button" class="press" @click="replace(current)">I moved it to {{ price(topBuy(current.id) + 0.1) }}</button>
                 </template>
               </div>
+              <p v-else-if="!inPlan && !fits(current)" class="message">There’s no room for this. What you’ve placed or still have to sell uses up the coins, order slots or limit it needs.</p>
               <p v-else-if="isOverLimit(current)" class="message warn"><b>{{ price(current.buy) }} is too much for this flip.</b> Skip it, or wait for the price to come back under {{ price(limit(current)) }}.</p>
-              <p v-else-if="position >= 0 && pricesAreOld && !checkedPrices.has(current.id)" class="message warn"><b>This price is {{ age.replace(" ago", "") }} old.</b> Check the top buy order in game and enter the price you’ll use.</p>
-              <p v-else-if="position >= 0 && oldPrice(current)" class="message"><b>The price changed</b> from {{ price(oldPrice(current)!) }} when you updated.</p>
+              <p v-else-if="pricesAreOld && !checkedPrices.has(current.id)" class="message warn"><b>This price is {{ age.replace(" ago", "") }} old.</b> Check the top buy order in game and enter the price you’ll use.</p>
+              <p v-else-if="oldPrice(current)" class="message"><b>The price changed</b> from {{ price(oldPrice(current)!) }} when you updated.</p>
 
               <dl>
-                <template v-if="position >= 0 && !placed.has(current.id)">
+                <template v-if="!placed.has(current.id)">
                   <dt>Your price<HelpTip topic="yourPrice" /></dt>
                   <dd class="entry"><CopyValue :value="current.buy" label="price" /><NumberBox :key="current.id" :model-value="current.buy" label="Your price" :min="0.1" :max="1e10" :step="0.1" :decimals="1" @update:model-value="checkPrice(current, $event)" /></dd>
-                  <dt>Don’t pay over<HelpTip topic="limit" /></dt><dd>{{ price(limit(current)) }}</dd>
+                  <template v-if="inPlan || limit(current) >= current.listed"><dt>Don’t pay over<HelpTip topic="limit" /></dt><dd>{{ price(limit(current)) }}</dd></template>
                 </template>
-                <template v-else-if="!placed.has(current.id)"><dt>Buy at</dt><dd>{{ price(current.buy) }}</dd></template>
                 <template v-if="!placed.has(current.id)"><dt>Units<HelpTip topic="units" /></dt><dd><CopyValue :value="current.units" label="units" />{{ whole(current.units) }}</dd></template>
                 <template v-else>
                   <dt>Units you got</dt><dd class="entry"><span class="outof">of {{ whole(current.units) }}</span><NumberBox :key="current.id" v-model="got" label="Units you got" :min="0" :max="current.units" /></dd>
