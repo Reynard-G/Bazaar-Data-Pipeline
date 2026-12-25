@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
-import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, OFFER_LIMIT, taxed, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
+import { atPrice, findItems, highestBuy, makePlan, movedMarket, NPC_LIMIT, OFFER_LIMIT, recommend, taxed, waysToSell, type Approach, type Flip, type Holding, type Market, type Way } from "./planner";
 import moves from "./preview-moves.json";
 
 const market = taxed({ ...frozen, fills, taxTimes: 1 } as unknown as Market, 1);
@@ -64,7 +64,7 @@ test("totals for 1B coins, 21 slots and 10 hours", () => {
     return [plan.chosen.length, plan.cost, plan.expected, plan.low, plan.profit].map((value) => (value > 1000 ? Math.round(value / 1e5) / 10 : value));
   });
   // Orders, cost, expected profit, if prices drop, if it all sells. Without fill estimates the last two were 62 and 79.4, 41.9 and 41.9, 35.9 and 100.
-  expect(totals).toEqual([[21, 684, 47.1, 62, 79.4], [12, 458.1, 28.8, 41.9, 41.9], [21, 816.1, 58, 52, 97.4]]);
+  expect(totals).toEqual([[21, 684, 47.1, 62, 79.4], [12, 458.3, 29.1, 41.7, 41.7], [21, 816.1, 58, 52, 97.4]]);
 });
 
 test("expected profit counts what fills, what sells, and leftovers going to the top buy order", () => {
@@ -93,11 +93,34 @@ test("an item without its own estimate gets the average", () => {
   expect(findItems(example, small).find((item) => item.id === "unknown")!.exits[0]).toMatchObject({ bought: 0.7, sold: 0.6 });
 });
 
-test("Highest profit prefers orders that fill over bigger ones that rarely do", () => {
-  const example = exampleMarket({ rarelyFills: { sell: 125, bought: 0.3 }, fills: { sell: 115, bought: 0.9 } });
-  const plan = makePlan("profit", findItems(example, small), { ...small, slots: 1 });
+test.each([["profit", "offer"], ["npc", "npc"]] as const)("%s prefers orders that fill over bigger ones that rarely do", (approach, exit) => {
+  const example = exampleMarket({ rarelyFills: { exit, sell: 125, bought: 0.3 }, fills: { exit, sell: 115, bought: 0.9 } });
+  const plan = makePlan(approach, findItems(example, small), { ...small, slots: 1 });
   expect(plan.chosen.map((flip) => flip.id)).toEqual(["fills"]);
   expect(plan.rest[0]!.profit).toBeGreaterThan(plan.chosen[0]!.profit);
+});
+
+const recommended = (trip: (typeof trips)[number], npcSales = 0, from = market) => {
+  const items = findItems(from, trip), held = { slots: 0, coins: 0, npcSales, offers: 0 };
+  return recommend(approaches.map((approach) => makePlan(approach, items, trip, { held })), trip).approach;
+};
+const mostCoins = (hours: number, slots: number) => [50, 100, 150, 200, 250, 300, 350, 400, 450].filter((coins) => recommended({ coins, slots, hours }) === "npc").at(-1) ?? 0;
+
+test("NPC only is recommended up to the budgets where it earned the most", () => {
+  const rows = [4, 10, 24].map((hours) => [14, 21, 28].map((slots) => mostCoins(hours, slots)));
+  expect(rows).toEqual([[100, 100, 100], [400, 300, 200], [400, 400, 400]]);
+});
+
+test("trips and slots between the tested ones use the lower budget", () => {
+  expect([7, 9.5, 12, 23.5].map((hours) => mostCoins(hours, 14))).toEqual([100, 100, 400, 400]);
+  expect([1, 15, 22].map((slots) => mostCoins(10, slots))).toEqual([400, 300, 200]);
+  expect([0.5, 3.5, 24.5, 48].map((hours) => mostCoins(hours, 14))).toEqual([0, 0, 0, 0]);
+});
+
+test("NPC only isn't recommended when nothing sells to an NPC, or today's limit is used up", () => {
+  const trip = { coins: 200, slots: 14, hours: 10 };
+  expect(recommended(trip, 0, exampleMarket({ offer: { sell: 120 } }))).toBe("steady");
+  expect([0, 400e6, NPC_LIMIT].map((sold) => recommended(trip, sold))).toEqual(["npc", "npc", "steady"]);
 });
 
 test("sell offers need 3%, or 5% for trips over 24 hours, and NPC sales 2%", () => {
@@ -153,7 +176,7 @@ test("totals with usual margins only", () => {
     const plan = makePlan(approach, findItems(market, trips[0]!), trips[0]!, { usualOnly: true });
     return [plan.chosen.length, Math.round(plan.expected / 1e5) / 10];
   });
-  expect(totals).toEqual([[17, 39.1], [12, 28.8], [21, 53.1]]);
+  expect(totals).toEqual([[17, 39.1], [12, 29.1], [21, 53.1]]);
 });
 
 test("Chimera I is left alone after its one-month fall", () => {

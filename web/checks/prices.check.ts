@@ -6,7 +6,7 @@ test("the sale tax follows the Flipper level", async ({ planner }) => {
   await tax.selectOption({ index: 2 });
   await neverSays(planner.approaches, "+47.1M");
   // NPC sales pay no tax.
-  await says(planner.approaches, "NPC only +28.8M");
+  await says(planner.approaches, "NPC only +29.1M");
 });
 
 test("Derpy's tax is shown and applied", look, async ({ planner }) => {

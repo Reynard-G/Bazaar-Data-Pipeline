@@ -3,7 +3,7 @@ import { expect, look, neverSays, Planner, says, test } from "./planner";
 test("usual margins only leaves out unusually high ones", look, async ({ planner }) => {
   const filter = planner.page.getByRole("checkbox", { name: "Usual margins only" });
   await filter.check();
-  await says(planner.approaches, "+39.1M", "+28.8M", "+53.1M");
+  await says(planner.approaches, "+39.1M", "+29.1M", "+53.1M");
   await expect(planner.row("Shard Kraken")).toContainText("Unusually high margin");
   await planner.expectGoodLook();
   await filter.press("Space");

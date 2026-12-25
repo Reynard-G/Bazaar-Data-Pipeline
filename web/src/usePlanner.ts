@@ -1,5 +1,5 @@
 import { computed, nextTick, reactive, ref, shallowRef, watch } from "vue";
-import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
+import { atPrice, atTax, findItems, firstOffer, highestBuy, lowestOffer, makePlan, NPC_LIMIT, npcPrice, recommend, taxed, waysToSell, withTotals, type Approach, type Flip, type Group, type Held, type Holding, type Market, type PlacedOrder, type Sale, type Trip, type Way } from "./planner";
 import { readSave, SAVE_VERSION, type Saved } from "./saved";
 
 export const APPROACHES: Record<Approach, string> = { steady: "Balanced", npc: "NPC only", profit: "Highest profit" };
@@ -119,7 +119,7 @@ const plans = computed(() =>
   madePlans.value.map((plan) => withTotals({ ...plan, chosen: plan.chosen.map((flip) => placed.has(flip.id) ? atTax(placed.get(flip.id)!, market.value.kept) : (checkedPrices.has(flip.id) ? atPrice(flip, checkedPrices.get(flip.id)!) : flip)) })),
 );
 // Judged on the plans as made, so typing or placing a price can't switch the approach on screen.
-const best = computed(() => plans.value[madePlans.value.indexOf(madePlans.value.reduce((a, b) => (b.low > a.low ? b : a)))]!);
+const best = computed(() => plans.value[madePlans.value.indexOf(recommend(madePlans.value, trip))]!);
 const shown = computed(() => plans.value.find((plan) => plan.approach === ownChoice.value) ?? best.value);
 const approach = computed<Approach>({ get: () => shown.value.approach, set: (value) => (ownChoice.value = value) });
 const flips = computed(() => [...shown.value.chosen, ...shown.value.rest]);

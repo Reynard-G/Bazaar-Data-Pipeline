@@ -344,7 +344,7 @@ export function waysToSell(market: Market, { order, units, asking, listedAt, sta
   return routes;
 }
 
-const RANKED_BY = { steady: "low", npc: "profit", profit: "expected" } as const;
+const RANKED_BY = { steady: "low", npc: "expected", profit: "expected" } as const;
 interface Choices {
   skipped?: ReadonlySet<string>;
   placed?: ReadonlyMap<string, PlacedOrder>;
@@ -435,3 +435,18 @@ export const monthDay = (time: number) => new Date(time).toLocaleDateString("en-
 export const clock = (time: number) => new Date(time).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 export const weekday = (time: number) => new Date(time).toLocaleDateString("en-US", { weekday: "long" });
 export const moved = (move: { span: string; by: number }) => `${move.by > 0 ? "Up" : "Down"} ${Math.abs(100 * move.by).toFixed(0)}% in ${move.span}`;
+
+/** The most coins, in millions, at which NPC only earned more on replayed trips of at least these hours, with up to 14, 21 and 28 slots. */
+const NPC_EARNS_MOST = [
+  { hours: 24, coins: [400, 400, 400] },
+  { hours: 10, coins: [400, 300, 200] },
+  { hours: 4, coins: [100, 100, 100] },
+];
+/** The plan to suggest: NPC only where it earned the most, and otherwise the one that keeps the most if prices drop. */
+export function recommend(plans: Plan[], trip: Trip): Plan {
+  const npc = plans.find((plan) => plan.approach === "npc" && plan.chosen.length);
+  const tested = trip.hours <= 24 && NPC_EARNS_MOST.find(({ hours }) => trip.hours >= hours);
+  const most = tested ? tested.coins[trip.slots <= 14 ? 0 : trip.slots <= 21 ? 1 : 2]! : 0;
+  if (npc && trip.coins <= most) return npc;
+  return plans.reduce((a, b) => (b.low > a.low ? b : a));
+}

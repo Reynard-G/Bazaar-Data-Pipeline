@@ -2,10 +2,18 @@ import type { Locator } from "@playwright/test";
 import { expect, look, neverSays, says, test } from "./planner";
 
 test("the list compares the approaches and shows likely results", look, async ({ planner }) => {
-  await says(planner.approaches, "Balanced (recommended) +47.1M", "NPC only +28.8M", "Highest profit +58.0M");
+  await says(planner.approaches, "Balanced (recommended) +47.1M", "NPC only +29.1M", "Highest profit +58.0M");
   const heads = planner.page.locator(".grid thead");
   await says(heads, "Likely to get", "Expected profit");
   await neverSays(heads, "drop", "all sells");
+  await planner.expectGoodLook();
+});
+
+test("a smaller budget recommends NPC only, and says why", look, async ({ planner }) => {
+  await planner.enter("Coins, million", 200);
+  await says(planner.approaches, "NPC only (recommended)");
+  await expect(planner.page.locator(".modes [data-state=checked]")).toContainText("NPC only");
+  await planner.expectHelp(planner.page.locator(".toolbar"), "Approach", "NPC only earned the most with smaller budgets", "sell offers have earned less of theirs");
   await planner.expectGoodLook();
 });
 
