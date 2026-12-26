@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { checksum, diff } from "./delta";
 import { asSent } from "./example";
-import { trim, type Daily } from "./feed";
+import { toMarket, trim, type Book, type Daily } from "./feed";
 import fills from "./fills.json";
 import frozen from "./frozen.json";
 import { findItems, makePlan, taxed, type Market } from "./planner";
@@ -9,19 +10,31 @@ import "./testPage";
 const example = { ...frozen, fills, taxTimes: 1 } as unknown as Market, { book, daily } = asSent(example);
 const SECOND = 1000, MINUTE = 60 * SECOND, START = book.lastUpdated + 3 * SECOND, SERVER_AHEAD = 7 * MINUTE;
 let up = { live: true, daily: true, hypixel: true }, published = book.lastUpdated, asked: string[] = [], hidden = false, onVisible = () => {};
+/** The server's books by when they were published, the ones `live` was asked for, and whether its changes are spoiled. */
+let books = new Map<number, Book>(), since: number[] = [], isSpoiled = false, isRolledBack = false;
+const bookAt = (time: number): Book => books.get(time) ?? { ...book, lastUpdated: time };
+function live(from: number) {
+  since.push(from);
+  const feed = trim(bookAt(published), 1);
+  if (!from) return feed;
+  const step = from === published ? null : diff(trim(bookAt(from), 1), feed)!;
+  return { steps: step ? [step] : [], checksum: checksum(JSON.stringify(feed)) + (isSpoiled ? 1 : 0) };
+}
 const count = (name: string) => asked.filter((path) => path === name).length;
 
 beforeEach(() => {
   vi.resetModules();
   [up, published, asked, hidden] = [{ live: true, daily: true, hypixel: true }, book.lastUpdated, [], false];
+  [books, since, isSpoiled, isRolledBack] = [new Map(), [], false, false];
   // This computer's clock is behind the server's.
   vi.useFakeTimers({ now: START - SERVER_AHEAD });
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.stubGlobal("document", { createElement: () => ({}), get hidden() { return hidden; }, addEventListener: (_: string, run: () => void) => (onVisible = run) });
   vi.stubGlobal("fetch", async (url: string) => {
-    const name = url.split("/").at(-1)!.replace(".json", "");
+    const [path, query] = url.split("/").at(-1)!.split("?"), name = path!.replace(".json", "");
     asked.push(name);
-    if (name === "live") return up.live ? Response.json(trim({ ...book, lastUpdated: published }, 1), { headers: { "x-now": String(Date.now() + SERVER_AHEAD) } }) : new Response("error code: 1027", { status: 429 });
+    if (name === "live" && query && isRolledBack) return new Response("Not found", { status: 404 });
+    if (name === "live") return up.live ? Response.json(live(Number(query?.replace("since=", "") ?? 0)), { headers: { "x-now": String(Date.now() + SERVER_AHEAD) } }) : new Response("error code: 1027", { status: 429 });
     if (name === "daily") return up.daily ? Response.json(daily satisfies Daily) : new Response("", { status: 404 });
     if (!up.hypixel) throw new TypeError("Failed to fetch");
     return name === "election" ? Response.json({ mayor: { perks: [{ name: "QUAD TAXES!!!" }] } }) : Response.json({ ...book, lastUpdated: published });
@@ -48,14 +61,11 @@ test("live prices give the same plans as the example they came from", async () =
   expect([page.status.value, page.age.value, asked.sort()]).toEqual(["ready", "just now", ["daily", "live"]]);
 });
 
-test("offers each new book soon after Hypixel publishes it, without changing the plan", async () => {
-  const page = await open(), before = page.shown.value;
+test("shows each new book soon after Hypixel publishes it", async () => {
+  const page = await open();
   published += 20 * SECOND;
   await pass(20 * SECOND);
-  expect([page.canUpdate.value, count("live")]).toEqual([true, 2]);
-  expect(page.shown.value).toEqual(before);
-  page.updatePrices();
-  expect(page.quotes.value.taken).toBe(published);
+  expect([page.quotes.value.taken, count("live")]).toEqual([published, 2]);
 });
 
 test("checks less often while Hypixel publishes nothing, and says nothing is wrong", async () => {
@@ -120,6 +130,52 @@ test("without past prices it shows current ones, suggests nothing, and picks the
   up.daily = true;
   published += 20 * SECOND;
   await pass(25 * SECOND);
-  page.updatePrices();
   expect(page.shown.value.chosen.length).toBeGreaterThan(5);
+});
+
+/** The next book, with the top buy order of one item 0.1 higher. */
+function outbid(id: string) {
+  const [top, ...rest] = book.products[id]!.sell_summary;
+  published += 20 * SECOND;
+  books.set(published, { lastUpdated: published, products: { ...book.products, [id]: { ...book.products[id]!, sell_summary: [{ pricePerUnit: top!.pricePerUnit + 0.1, amount: 7 }, top!, ...rest] } } });
+}
+
+test("applies changes to the prices it holds, and matches what everything would give", async () => {
+  const page = await open(), id = page.shown.value.chosen[0]!.id;
+  outbid(id);
+  await pass(20 * SECOND);
+  expect(since).toEqual([0, book.lastUpdated]);
+  expect(page.quotes.value).toEqual(toMarket(trim(bookAt(published), 1), daily, fills as never));
+});
+
+test("reads everything again when changes don't add up, without using the backup", async () => {
+  const page = await open();
+  isSpoiled = true;
+  outbid(page.shown.value.chosen[0]!.id);
+  await pass(20 * SECOND);
+  expect([since, page.quotes.value.taken, count("bazaar")]).toEqual([[0, book.lastUpdated, 0], published, 0]);
+});
+
+test("asks for everything again after a failed check, and takes no changes against the backup's prices", async () => {
+  const page = await open();
+  up.live = false;
+  published += 20 * SECOND;
+  await pass(20 * SECOND);
+  expect([count("bazaar"), page.quotes.value.taken]).toEqual([1, published]);
+  up.live = true;
+  published += 20 * SECOND;
+  await pass(40 * SECOND);
+  expect(since).toEqual([0, 0]);
+  expect(page.quotes.value.taken).toBe(published);
+});
+
+test("a server rolled back to an older version still sends prices, without using the backup", async () => {
+  const page = await open();
+  isRolledBack = true;
+  for (let book = 0; book < 3; book++) {
+    published += 20 * SECOND;
+    await pass(20 * SECOND);
+  }
+  expect([page.quotes.value.taken, count("bazaar"), count("live?since")]).toEqual([published, 0, 0]);
+  expect(asked.filter((name) => name === "live")).toHaveLength(5);
 });

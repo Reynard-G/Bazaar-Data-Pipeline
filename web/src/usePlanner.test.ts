@@ -1,11 +1,11 @@
 import { expect, test, vi } from "vitest";
 import { atPrice } from "./planner";
 import { fetchPrices, moment } from "./preview";
-import { load, trip, usePlanner } from "./usePlanner";
+import { load, quotes, trip, usePlanner } from "./usePlanner";
 
 await load(fetchPrices);
 
-const { shown, plans, best, placed, checkedPrices, isOutbid, topBuy, oldPrice, checkPrice, place, replace, undoPlaced, updatePrices, canUpdate } = usePlanner();
+const { shown, plans, best, placed, checkedPrices, isOutbid, topBuy, oldPrice, checkPrice, place, replace, undoPlaced } = usePlanner();
 const picks = () => shown.value.chosen.map((flip) => [flip.id, flip.units]);
 
 test("a typed price never switches the recommended approach", () => {
@@ -45,12 +45,12 @@ test("a session of placing, updating and moving orders", async () => {
   expect(shown.value.chosen.find((flip) => flip.id === next.id)!.profit).toBeLessThan(next.profit);
   expect(picks()).toEqual(start);
 
-  // New prices replace typed ones, but never the price already paid.
-  const paid = [...placed.values()].map((order) => order.buy);
+  // New prices replace typed ones whose listed price moved, but never the price already paid.
+  const paid = [...placed.values()].map((order) => order.buy), listed = topBuy(next.id), before = quotes.value.taken;
   moment.value = "later";
-  await vi.waitUntil(() => canUpdate.value);
-  updatePrices();
-  expect(checkedPrices.size).toBe(0);
+  await vi.waitUntil(() => quotes.value.taken > before);
+  expect(checkedPrices.has(next.id)).toBe(topBuy(next.id) === listed);
+  checkedPrices.clear();
   for (const order of placed.values()) expect(shown.value.chosen).toContainEqual(order);
   expect([...placed.values()].map((order) => order.buy)).toEqual(paid);
   expect(shown.value.chosen.some((flip) => oldPrice(flip))).toBe(true);

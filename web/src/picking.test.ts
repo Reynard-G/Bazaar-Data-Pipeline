@@ -113,9 +113,9 @@ test("typed units also work outside the plan, and outlast a price update", async
   const page = await open(), { id } = outside(page), now = () => inList(page).find((flip) => flip.id === id)!;
   page.checkUnits(now(), 50);
   page.checkPrice(now(), now().buy + 1);
+  const before = page.quotes.value.taken;
   page.moment.value = "later";
-  await vi.waitUntil(() => page.canUpdate.value);
-  page.updatePrices();
+  await vi.waitUntil(() => page.quotes.value.taken > before);
   expect(now().units).toBe(50);
   page.place(now());
   expect(page.placed.get(id)!.units).toBe(50);

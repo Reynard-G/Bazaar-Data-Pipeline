@@ -71,7 +71,6 @@ export class Planner {
   }
   async updatePrices() {
     await this.preview("20 minutes later");
-    await this.press("Update prices");
   }
 
   /** Opens a help text, checks all of it is on screen, and closes it. */

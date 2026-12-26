@@ -21,10 +21,9 @@ function noFill() {
   return { nothing: [], everything: [], share: [] };
 }
 
-// Prices. The page holds the market it loaded until the player asks for a newer one.
+// Prices. New ones go on screen as they arrive.
 export const status = ref<"loading" | "ready" | "failed">("loading");
 export const quotes = shallowRef<Market>(nothingYet);
-const newer = shallowRef<Market | null>(null);
 /** The player's Bazaar Flipper level, which lowers the sale tax. */
 export const flipperLevel = ref(1);
 export const market = computed(() => taxed(quotes.value, flipperLevel.value));
@@ -45,19 +44,16 @@ const age = computed(() => {
   const minutes = Math.round(priceAge.value / MINUTE);
   return priceAge.value < MINUTE ? "just now" : `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
 });
-const canUpdate = computed(() => newer.value !== null);
-function updatePrices() {
-  previous.value = quotes.value;
-  checkedPrices.clear();
-  quotes.value = newer.value!;
-  newer.value = null;
-}
 /** Why the page can't look for newer prices, and how to try again. Set by the live source. */
 export const checks = shallowRef<{ failed: boolean; retry: () => void }>({ failed: false, retry: () => {} });
-/** Prices that arrive while the page is open wait until the player asks for them. */
 export function receive({ market, now }: Answer) {
   setClock(now);
-  if (market.taken > (newer.value ?? quotes.value).taken) newer.value = market;
+  if (market.taken <= quotes.value.taken) return;
+  onScreen.value = current.value;
+  // A price typed from the game stands until the listed one moves, or while its item is still open.
+  for (const id of checkedPrices.keys()) if (id !== onScreen.value?.id && market.book[id]?.[0][0]?.[0] !== quotes.value.book[id]?.[0][0]?.[0]) checkedPrices.delete(id);
+  previous.value = quotes.value;
+  quotes.value = market;
 }
 /** Opens the page on the prices it fetches, or shows why it can't. */
 export async function load(fetchPrices: () => Promise<Answer>) {
@@ -66,7 +62,7 @@ export async function load(fetchPrices: () => Promise<Answer>) {
     const { market, now } = await fetchPrices(), isFirst = quotes.value === nothingYet;
     if (!market.flips.length) throw new Error("The server sent no items");
     setClock(now);
-    previous.value = newer.value = null;
+    previous.value = null;
     quotes.value = market;
     if (isFirst) restore();
     status.value = "ready";
@@ -149,8 +145,14 @@ const best = computed(() => plans.value[madePlans.value.indexOf(recommend(madePl
 const shown = computed(() => plans.value.find((plan) => plan.approach === ownChoice.value) ?? best.value);
 const approach = computed<Approach>({ get: () => shown.value.approach, set: (value) => (ownChoice.value = value) });
 const flips = computed(() => [...shown.value.chosen, ...shown.value.rest]);
-const picked = computed(() => flips.value.find((flip) => flip.id === pickedId.value) ?? null);
-const current = computed(() => picked.value ?? flips.value[0] ?? null);
+/** The item that was open when prices last changed. It stays open, even once it is no longer a flip. */
+const onScreen = shallowRef<Flip | null>(null);
+watch([trip, skipped, usualOnly, ownChoice, pickedId], () => (onScreen.value = null), { deep: true, flush: "sync" });
+const find = (id: string | null | undefined) => flips.value.find((flip) => flip.id === id) ?? (onScreen.value?.id === id ? onScreen.value : null);
+const picked = computed(() => find(pickedId.value) ?? null);
+const current = computed(() => picked.value ?? find(onScreen.value?.id) ?? flips.value[0] ?? null);
+/** False once new prices make an open item a flip no more. */
+const isListed = (flip: Flip) => flips.value.some((other) => other.id === flip.id);
 const inPlan = computed(() => shown.value.chosen.some((flip) => flip.id === current.value?.id));
 
 const limit = (flip: Flip) => highestBuy(flip, shown.value.approach);
@@ -330,9 +332,11 @@ function snapshot() {
   };
   return JSON.stringify(saved);
 }
+// Newer prices alone aren't written, or other tabs would read the save and drop what was typed there.
+const withoutTaken = (text: string | null) => text?.replace(/"taken":\w+,/, "");
 function save() {
   const text = snapshot();
-  if (text === lastSave) return;
+  if (withoutTaken(text) === withoutTaken(lastSave)) return;
   try {
     // First, so that a save is never replaced without a copy.
     if (unread !== null) localStorage.setItem(UNREAD_KEY, unread);
@@ -383,8 +387,8 @@ if (typeof window !== "undefined")
   });
 
 export const usePlanner = () => ({
-  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
+  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld,
+  limit, isOverLimit, isOutbid, isListed, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   holdings, held, sales, tripSales, made, ready, listed, toSell, holding, pickedHolding, routes, routeOf, isUndercut, undercutCount, lowest, nextOffer, npcReset, stepToSell, chooseWay, list, unlist, sell, undoSale, canUndoCollected, undoCollected, profitOf,
   pick: (key: string) => (pickedKey.value = key),

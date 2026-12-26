@@ -17,8 +17,8 @@ import { about, clock, gain, moved, NPC_LIMIT, NPC_LIMIT_USED, percent, price, s
 import { APPROACHES, checks, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
-  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
-  limit, isOverLimit, isOutbid, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, updatePrices, sortBy, place, undoPlaced, replace, toggleSkipped,
+  plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld,
+  limit, isOverLimit, isOutbid, isListed, hasPrice, topBuy, oldPrice, checkPrice, checkUnits, checkedUnits, mostUnits, suggestedUnits, sortBy, place, undoPlaced, replace, toggleSkipped,
   collect, cleared, startNewTrip, undoNewTrip, saveFailed, ordersMissing, forgetMissing,
   held, toSell, tripSales, made, holding, pickedHolding, undercutCount,
 } = usePlanner();
@@ -90,7 +90,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
       </div>
       <div class="freshness" :class="{ old: pricesAreOld }" aria-live="polite">
         <span class="label">Prices<HelpTip topic="prices" /></span>
-        <p>{{ clock(market.taken) }}, {{ age }} <button v-if="canUpdate" type="button" class="press main" @click="updatePrices">Update prices</button><template v-else-if="checks.failed"><b>Can’t check for newer prices</b> <button type="button" class="link" @click="checks.retry">Try again</button></template><b v-else-if="pricesAreOld">No newer prices</b></p>
+        <p>{{ clock(market.taken) }}, {{ age }} <template v-if="checks.failed"><b>Can’t check for newer prices</b> <button type="button" class="link" @click="checks.retry">Try again</button></template><b v-else-if="pricesAreOld">No newer prices</b></p>
       </div>
     </header>
 
@@ -165,10 +165,11 @@ function note(flip: Flip): { text: string; warn?: boolean } {
                   <button v-if="topBuy(current.id) + 0.1 <= limit(current)" type="button" class="press" @click="replace(current)">I moved it to {{ price(topBuy(current.id) + 0.1) }}</button>
                 </template>
               </div>
+              <p v-else-if="!isListed(current)" class="message warn"><b>This is no longer a flip at current prices.</b> The figures here are from just before that.</p>
               <p v-else-if="!inPlan && !fits(current)" class="message">There’s no room for this. What you’ve placed or still have to sell uses up the coins, order slots or limit it needs.</p>
               <p v-else-if="isOverLimit(current)" class="message warn"><b>{{ price(current.buy) }} is too much for this flip.</b> Skip it, or wait for the price to come back under {{ price(limit(current)) }}.</p>
               <p v-else-if="pricesAreOld && !checkedPrices.has(current.id)" class="message warn"><b>This price is {{ age.replace(" ago", "") }} old.</b> Check the top buy order in game and enter the price you’ll use.</p>
-              <p v-else-if="oldPrice(current)" class="message"><b>The price changed</b> from {{ price(oldPrice(current)!) }} when you updated.</p>
+              <p v-else-if="oldPrice(current)" class="message"><b>The price changed</b> from {{ price(oldPrice(current)!) }} in the last update.</p>
 
               <dl>
                 <template v-if="!placed.has(current.id)">

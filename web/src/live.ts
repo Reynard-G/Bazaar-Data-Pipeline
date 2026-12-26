@@ -1,5 +1,6 @@
 // Live prices: from our own server, or straight from Hypixel while the server can't answer.
 import averages from "./averages.json";
+import { patch, type Changes } from "./delta";
 import { HYPIXEL, taxTimesOf, toMarket, trim, type Book, type Daily, type Election, type Feed } from "./feed";
 import { checks, receive, type Answer } from "./usePlanner";
 
@@ -30,11 +31,30 @@ async function readDaily() {
   }
 }
 
+/** The last prices our server sent, which it can send changes against. Prices from the backup never go here. */
+let held: Feed | null = null, canPatch = true;
 async function fromServer(): Promise<Feed> {
-  const answer = await ask("live", { cache: "no-store" }), sent = Number(answer.headers.get("x-now"));
-  const feed: Feed = await answer.json();
+  // Changes are applied to the prices they were asked against, even if another check finishes first.
+  const base = canPatch ? held : null;
+  const answer = await fetch(base ? `live?since=${base.taken}` : "live", { cache: "no-store", signal: AbortSignal.timeout(15 * SECOND) });
+  if (answer.status === 404 && base) {
+    // An older version of the server, after a rollback, only sends everything.
+    canPatch = false;
+    held = null;
+    return fromServer();
+  }
+  if (!answer.ok) throw new Error(`live answered ${answer.status}`);
+  const sent = Number(answer.headers.get("x-now"));
+  const reply: Feed | Changes = await answer.json();
   if (sent) serverAhead = sent - Date.now();
-  return feed;
+  if (!("steps" in reply)) return (held = reply);
+  try {
+    return (held = patch(base!, reply));
+  } catch (error) {
+    console.warn("Couldn’t apply the changes, so reading everything.", error);
+    held = null;
+    return fromServer();
+  }
 }
 let taxTimes = 1;
 async function fromHypixel(): Promise<Feed> {
@@ -51,6 +71,8 @@ async function newest(): Promise<Feed> {
     backupSince = null;
     return feed;
   } catch (error) {
+    // Asks for everything next time, so that a server that can't send changes, such as a rolled back one, still works.
+    held = null;
     backupSince ??= Date.now();
     if (Date.now() - backupSince > BACKUP_FOR) throw error;
     return fromHypixel();
