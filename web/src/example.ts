@@ -15,3 +15,6 @@ export function asSent(market: Market): { book: Book; daily: Daily } {
   const { dates, history, asks, fills } = market;
   return { book: { lastUpdated: market.taken, products }, daily: { names, npc, unstackable, dates, history, asks, fills } };
 }
+
+/** As our server compresses prices. */
+export const zipped = (reply: object) => new Response(new Response(JSON.stringify(reply)).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer();

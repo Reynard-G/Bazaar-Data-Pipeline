@@ -4,6 +4,7 @@ import { HYPIXEL, taxTimesOf, trim, type Book, type Election, type Feed } from "
 
 interface Env {
   PRICES: DurableObjectNamespace<Prices>;
+  MOST_PER_VISITOR: number;
 }
 interface Tax {
   times: number;
@@ -20,8 +21,10 @@ interface Kept {
 const KEPT = "prices";
 /** 3 minutes of books. A page further behind gets everything again, which 9 steps cost more than half of. */
 const STEPS_KEPT = 9;
-/** Hypixel publishes every 20 seconds. */
-const NEW_AFTER = 21_000, RETRY_AFTER = 5_000, TOO_OLD = 60_000, TAX_CHECK = 10 * 60_000;
+/** Hypixel publishes every 20 seconds, and its new prices can be read about 2 seconds later. */
+const NEW_AFTER = 22_000, RETRY_AFTER = 5_000, TOO_OLD = 60_000, TAX_CHECK = 10 * 60_000;
+/** Close codes: try again later, and not allowed. */
+const TRY_LATER = 1013, NOT_ALLOWED = 1008;
 
 /** Null when there is nothing to compare with, such as prices stored by a version with other columns. */
 function stepFrom(kept: Kept | null, feed: Feed) {
@@ -33,13 +36,19 @@ function stepFrom(kept: Kept | null, feed: Feed) {
 }
 const gzip = (text: string) => new Response(new Response(text).body!.pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
 
+/** An address, or for IPv6 the network it is in, because one visitor has a whole network of those. */
+function visitorOf(request: Request) {
+  const address = request.headers.get("cf-connecting-ip") ?? "unknown";
+  return address.includes(":") ? address.split(":").slice(0, 4).join(":") : address;
+}
+
 async function ask<Answer>(path: string): Promise<Answer> {
   const answer = await fetch(HYPIXEL + path, { headers: { "user-agent": "flip-planner" }, signal: AbortSignal.timeout(5000) });
   if (!answer.ok) throw new Error(`Hypixel answered ${answer.status}`);
   return answer.json();
 }
 
-/** The one copy of current prices. Everyone waiting shares a single request to Hypixel, and nothing runs without visitors. */
+/** The one copy of current prices, sent to every open page as it changes. Nothing runs without open pages. */
 export class Prices extends DurableObject<Env> {
   /** Read back from storage, because the object forgets everything else after 10 idle seconds. */
   private kept: Kept | null = null;
@@ -76,43 +85,89 @@ export class Prices extends DurableObject<Env> {
       if (book.lastUpdated <= this.taken) return;
       const feed = trim(book, taxTimes), text = JSON.stringify(feed), step = stepFrom(this.kept, feed);
       const steps = step ? [...this.kept!.steps, { from: step.from, json: JSON.stringify(step) }].slice(-STEPS_KEPT) : [];
-      this.kept = { taken: feed.taken, feed: text, checksum: checksum(text), steps };
-      this.zipped.clear();
-      this.tried = 0;
-      await this.ctx.storage.put<Kept>(KEPT, this.kept);
+      const next: Kept = { taken: feed.taken, feed: text, checksum: checksum(text), steps }, since = this.taken;
+      const zipped = new Map<number, Promise<ArrayBuffer>>(), news = await this.answer(next, since, zipped);
+      // No waiting between these two, so a page that joins meanwhile gets this book once.
+      [this.kept, this.zipped, this.tried] = [next, zipped, 0];
+      this.sendAll(news);
+      await this.ctx.storage.put<Kept>(KEPT, next);
     } catch (error) {
       this.failed = true;
       console.warn("Couldn't refresh prices.", String(error));
     }
   }
+  /** Asks Hypixel when a new book is due. Everyone waiting shares one request. */
+  private async update() {
+    const now = Date.now();
+    if (now - this.taken < NEW_AFTER || (!this.pending && now - this.tried < RETRY_AFTER)) return;
+    this.pending ??= this.refresh().finally(() => (this.pending = null));
+    await this.pending;
+  }
+  /** Old prices only count while Hypixel itself has nothing newer. Without prices, pages use their backup. */
+  private get hasPrices() {
+    return this.kept !== null && !(this.failed && Date.now() - this.taken > TOO_OLD);
+  }
   /** Only what changed for a page that says which prices it has, and everything for any other. */
-  private answer({ taken, feed, checksum, steps }: Kept, since: number) {
-    const from = since === taken ? steps.length : steps.findIndex((step) => step.from === since);
-    const key = from < 0 ? 0 : since;
-    let body = this.zipped.get(key);
-    if (!body) this.zipped.set(key, (body = gzip(from < 0 ? feed : `{"steps":[${steps.slice(from).map((step) => step.json).join(",")}],"checksum":${checksum}}`)));
+  private answer({ feed, checksum, steps }: Kept, since: number, zipped: Map<number, Promise<ArrayBuffer>>) {
+    const from = steps.findIndex((step) => step.from === since), key = from < 0 ? 0 : since;
+    let body = zipped.get(key);
+    if (!body) zipped.set(key, (body = gzip(from < 0 ? feed : `{"steps":[${steps.slice(from).map((step) => step.json).join(",")}],"checksum":${checksum}}`)));
     return body;
+  }
+  private sendAll(message: string | ArrayBuffer) {
+    for (const page of this.ctx.getWebSockets()) {
+      try {
+        page.send(message);
+      } catch {
+        // It left a moment ago.
+      }
+    }
+  }
+  /** Waits longer the older the prices are, from 5 seconds to a minute, for when Hypixel stops publishing. */
+  private setNextRound() {
+    const age = Date.now() - this.taken;
+    return this.ctx.storage.setAlarm(age < NEW_AFTER ? this.taken + NEW_AFTER : Date.now() + Math.min(60_000, Math.max(RETRY_AFTER, age / 4)));
+  }
+  override async alarm() {
+    await this.loaded;
+    if (!this.ctx.getWebSockets().length) return;
+    await this.update();
+    if (!this.hasPrices) return this.ctx.getWebSockets().forEach((page) => page.close(TRY_LATER));
+    // Also tells each page that its connection still works.
+    this.sendAll(String(Date.now()));
+    await this.setNextRound();
   }
   override async fetch(request: Request) {
     await this.loaded;
-    const now = Date.now();
-    if (now - this.taken > NEW_AFTER && (this.pending || now - this.tried > RETRY_AFTER)) {
-      this.pending ??= this.refresh().finally(() => (this.pending = null));
-      await this.pending;
-    }
-    // An error sends the page to its backup, so old prices only count while Hypixel itself has nothing newer.
-    if (!this.kept || (this.failed && Date.now() - this.taken > TOO_OLD)) return new Response("No prices", { status: 503 });
-    const body = await this.answer(this.kept, Number(new URL(request.url).searchParams.get("since")));
-    const headers = { "content-type": "application/json", "content-encoding": "gzip", "cache-control": "no-store", "x-now": String(Date.now()) };
-    return new Response(body, { encodeBody: "manual", headers });
+    await this.update();
+    if (!this.hasPrices) return new Response("No prices", { status: 503 });
+    const since = Number(new URL(request.url).searchParams.get("since")), visitor = visitorOf(request);
+    let kept: Kept, prices: ArrayBuffer | null;
+    do {
+      kept = this.kept!;
+      prices = since === kept.taken ? null : await this.answer(kept, since, this.zipped);
+    } while (kept !== this.kept);
+    if (this.ctx.getWebSockets(visitor).length >= this.env.MOST_PER_VISITOR) return new Response("Too many connections", { status: 429 });
+    const { 0: theirs, 1: ours } = new WebSocketPair();
+    this.ctx.acceptWebSocket(ours, [visitor]);
+    ours.send(String(Date.now()));
+    if (prices) ours.send(prices);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.setNextRound();
+    return new Response(null, { status: 101, webSocket: theirs });
+  }
+  /** Pages have nothing to say, and each message they send counts toward the daily limit. */
+  override webSocketMessage(page: WebSocket) {
+    page.close(NOT_ALLOWED);
   }
 }
 
 /** Files in dist are served before this runs, without counting toward the daily limit. */
 export default {
   fetch(request, env) {
-    const { pathname, search } = new URL(request.url);
-    if (request.method !== "GET" || pathname !== "/live" || !/^(\?since=\d{13})?$/.test(search)) return new Response("Not found", { status: 404 });
+    const { pathname, search, host } = new URL(request.url), origin = request.headers.get("origin");
+    // Browsers always say which site is connecting, so other sites can't use up the daily limit with their visitors.
+    const isOurs = request.headers.get("upgrade") === "websocket" && !!origin && URL.canParse(origin) && new URL(origin).host === host;
+    if (!isOurs || pathname !== "/live" || !/^(\?since=\d{13})?$/.test(search)) return new Response("Not found", { status: 404 });
     return env.PRICES.get(env.PRICES.idFromName("only")).fetch(request);
   },
 } satisfies ExportedHandler<Env>;
