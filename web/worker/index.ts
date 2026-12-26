@@ -43,9 +43,15 @@ function visitorOf(request: Request) {
 }
 
 async function ask<Answer>(path: string): Promise<Answer> {
-  const answer = await fetch(HYPIXEL + path, { headers: { "user-agent": "flip-planner" }, signal: AbortSignal.timeout(5000) });
-  if (!answer.ok) throw new Error(`Hypixel answered ${answer.status}`);
-  return answer.json();
+  // AbortSignal.timeout would keep the object awake, and counting toward the daily limit, for all 5 seconds.
+  const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 5000);
+  try {
+    const answer = await fetch(HYPIXEL + path, { headers: { "user-agent": "flip-planner" }, signal: giveUp.signal });
+    if (!answer.ok) throw new Error(`Hypixel answered ${answer.status}`);
+    return await answer.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The one copy of current prices, sent to every open page as it changes. Nothing runs without open pages. */

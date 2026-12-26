@@ -100,6 +100,15 @@ test("every open page is sent each new book soon after Hypixel publishes it, as 
   }
 });
 
+test("no timer is left running after a round, which would keep the object awake", async () => {
+  // The pretend clock doesn't see these, and they can't be cancelled.
+  const uncancellable = vi.spyOn(AbortSignal, "timeout");
+  await join(wake());
+  publish();
+  await nextRound();
+  expect([vi.getTimerCount(), uncancellable.mock.calls.length]).toEqual([0, 0]);
+});
+
 test("nothing runs once the last page has left", async () => {
   const page = await joined(wake());
   page.close(1001);
