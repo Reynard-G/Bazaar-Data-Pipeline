@@ -14,8 +14,10 @@ test("ages, order times and expiry follow the server's time, not this computer's
   page.place(nextUnplaced(page));
   expect([...page.placed.values()][0]!.placedAt).toBe(taken + 1e4);
   expect([page.age.value, page.pricesAreOld.value]).toEqual(["just now", false]);
-  await vi.advanceTimersByTimeAsync(6 * MINUTE);
-  expect([page.age.value, page.pricesAreOld.value]).toEqual(["6 min ago", true]);
+  await vi.advanceTimersByTimeAsync(MINUTE);
+  expect(page.age.value).toBe("1 minute ago");
+  await vi.advanceTimersByTimeAsync(5 * MINUTE);
+  expect([page.age.value, page.pricesAreOld.value]).toEqual(["6 minutes ago", true]);
   // Example prices are from 01:21 UTC, so the NPC day ends within 23 hours.
   const reset = page.npcReset.value;
   await vi.advanceTimersByTimeAsync(23 * HOUR);
@@ -32,7 +34,7 @@ test("passing time never changes the plan", async () => {
 test("newer prices wait for the player, and older or repeated ones are ignored", async () => {
   const page = await open(), loaded = page.quotes.value, at = (minutes: number): Market => ({ ...loaded, taken: loaded.taken + minutes * MINUTE });
   page.receive({ market: at(0), now: loaded.taken + 7 * MINUTE });
-  expect([page.canUpdate.value, page.age.value]).toEqual([false, "7 min ago"]);
+  expect([page.canUpdate.value, page.age.value]).toEqual([false, "7 minutes ago"]);
   page.receive({ market: at(2), now: loaded.taken + 3 * MINUTE });
   page.receive({ market: at(1), now: loaded.taken + 3 * MINUTE });
   expect([page.canUpdate.value, page.quotes.value]).toEqual([true, loaded]);

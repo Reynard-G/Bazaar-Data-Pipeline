@@ -41,7 +41,10 @@ function setClock(now: number) {
 const priceAge = computed(() => time.value - market.value.taken);
 // After 5 minutes, 27% of top buy orders had been outbid, on average over 2026-12-01 to 14.
 const pricesAreOld = computed(() => priceAge.value >= 5 * MINUTE);
-const age = computed(() => (priceAge.value < MINUTE ? "just now" : `${Math.round(priceAge.value / MINUTE)} min ago`));
+const age = computed(() => {
+  const minutes = Math.round(priceAge.value / MINUTE);
+  return priceAge.value < MINUTE ? "just now" : `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+});
 const canUpdate = computed(() => newer.value !== null);
 function updatePrices() {
   previous.value = quotes.value;
