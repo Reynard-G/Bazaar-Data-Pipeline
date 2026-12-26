@@ -5,6 +5,8 @@
   "compatibility_date": "2026-04-07",
   "send_metrics": false,
   "preview_urls": false,
+  "workers_dev": false,
+  "routes": [{ "pattern": "bazaar.milklegend.xyz", "custom_domain": true }],
   "vars": { "MOST_PER_VISITOR": 20 },
   "assets": { "directory": "dist" },
   "durable_objects": { "bindings": [{ "name": "PRICES", "class_name": "Prices" }] },
