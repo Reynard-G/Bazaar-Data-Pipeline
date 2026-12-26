@@ -2,6 +2,7 @@ export type Exit = "npc" | "offer";
 export type Approach = "steady" | "npc" | "profit";
 export type Group = "buy" | "next" | "avoid";
 export type Level = [price: number, units: number];
+type Near = [units: number, mayHideMore: 0 | 1];
 
 interface Quote {
   id: string;
@@ -28,6 +29,8 @@ export interface Market {
   history: Record<string, (number | null)[]>;
   asks: Record<string, (number | null)[]>;
   book: Record<string, [buyOrders: Level[], sellOffers: Level[]]>;
+  /** Units within 1% of the top price on each side, when `book` leaves out some levels. */
+  near?: Record<string, [buyOrders: Near | null, sellOffers: Near | null]>;
   /** How many times the normal sale tax the mayor charges. Derpy makes it 4. */
   taxTimes: number;
   /** The share of a sale left after tax, set by `taxed`. */

@@ -6,14 +6,18 @@ import { market } from "../usePlanner";
 const props = withDefaults(defineProps<{ id: string; buying?: Level | null; selling?: Level | null; rows?: number }>(), { rows: 8 });
 const book = computed(() => market.value.book[props.id] ?? [[], []]);
 const total = (levels: Level[]) => levels.reduce((units, level) => units + level[1], 0);
-const near = (levels: Level[]) => {
+const near = (side: 0 | 1) => {
+  const counted = market.value.near?.[props.id]?.[side], levels = book.value[side];
+  if (counted) return (counted[1] ? "at least " : "") + whole(counted[0]);
   const inside = levels.filter(([at]) => Math.abs(at / levels[0]![0] - 1) <= 0.01);
   // The API lists 30 levels a side, so a full list may hide more.
   return (inside.length === 30 ? "at least " : "") + whole(total(inside));
 };
 const ahead = computed(() => {
-  const units = props.buying ? total(book.value[0].filter(([at]) => at > props.buying![0])) : props.selling ? total(book.value[1].filter(([at]) => at < props.selling![0])) : null;
-  return units === null ? "" : units ? `${whole(units)} units are ahead of your ${props.buying ? "buy order" : "sell offer"}.` : "Your price puts you first in line.";
+  if (!props.buying && !props.selling) return "";
+  const levels = book.value[props.buying ? 0 : 1], better = levels.filter(([at]) => (props.buying ? at > props.buying[0] : at < props.selling![0])), units = total(better);
+  // Past the last level listed, there may be more in between.
+  return units ? `${better.length === levels.length ? "At least " : ""}${whole(units)} units are ahead of your ${props.buying ? "buy order" : "sell offer"}.` : "Your price puts you first in line.";
 });
 
 interface Line { level: Level; own: boolean }
@@ -33,7 +37,7 @@ const width = (line?: Line) => ({ width: `${(100 * (line?.level[1] ?? 0)) / most
 <template>
   <div class="order-book">
     <p>{{ ahead }}
-      Within 1% of the top price, other buy orders want {{ near(book[0]) }} units<template v-if="selling || !buying"> and other sell offers have {{ near(book[1]) }}</template>.<template v-if="buying || selling"> Yours is highlighted.</template></p>
+      Within 1% of the top price, other buy orders want {{ near(0) }} units<template v-if="selling || !buying"> and other sell offers have {{ near(1) }}</template>.<template v-if="buying || selling"> Yours is highlighted.</template></p>
     <table>
       <thead><tr><th scope="col">Units</th><th scope="col">Buying at</th><th scope="col">Selling at</th><th scope="col">Units</th></tr></thead>
       <tbody>

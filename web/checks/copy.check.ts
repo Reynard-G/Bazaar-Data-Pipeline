@@ -31,7 +31,7 @@ async function paste(page: Page) {
 }
 /** Browsers only offer the clipboard to secure pages, and http counts as secure only on this computer. */
 async function openWithoutClipboard(planner: Planner) {
-  await planner.page.route("http://planner.test/", (route) => route.fulfill({ path: "dist/index.html" }));
+  await planner.page.route("http://planner.test/", (route) => route.fulfill({ path: "dist-preview/index.html" }));
   await planner.page.goto("http://planner.test/");
   await planner.ready();
   expect(await planner.page.evaluate(() => "clipboard" in navigator)).toBe(false);

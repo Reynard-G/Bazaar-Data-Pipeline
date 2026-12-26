@@ -1,4 +1,4 @@
-// Stands in for the server until there is one. Delete this file and the bar in App.vue once live prices arrive.
+// Example prices for the preview build and the tests.
 import { ref, watch } from "vue";
 import fills from "./fills.json";
 import frozen from "./frozen.json";

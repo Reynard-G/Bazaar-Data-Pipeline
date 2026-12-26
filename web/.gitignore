@@ -1,3 +1,6 @@
 node_modules/
 dist/
+dist-preview/
+.wrangler/
+public/daily.json
 test-results/

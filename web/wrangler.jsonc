@@ -1,0 +1,10 @@
+{
+  "name": "flip-planner",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-01-01",
+  "send_metrics": false,
+  "preview_urls": false,
+  "assets": { "directory": "dist" },
+  "durable_objects": { "bindings": [{ "name": "PRICES", "class_name": "Prices" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Prices"] }]
+}

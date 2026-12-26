@@ -49,6 +49,8 @@ function updatePrices() {
   quotes.value = newer.value!;
   newer.value = null;
 }
+/** Why the page can't look for newer prices, and how to try again. Set by the live source. */
+export const checks = shallowRef<{ failed: boolean; retry: () => void }>({ failed: false, retry: () => {} });
 /** Prices that arrive while the page is open wait until the player asks for them. */
 export function receive({ market, now }: Answer) {
   setClock(now);

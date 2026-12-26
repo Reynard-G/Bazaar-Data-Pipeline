@@ -14,7 +14,7 @@ import SellPanel from "./components/SellPanel.vue";
 import TrendChart from "./components/TrendChart.vue";
 import type { Topic } from "./help";
 import { about, clock, gain, moved, NPC_LIMIT, NPC_LIMIT_USED, percent, price, saleTax, short, unusualPrice, whole, wholePercent, type Flip, type Group } from "./planner";
-import { APPROACHES, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
+import { APPROACHES, checks, flipperLevel, market, pickedId, sortKey, trip, usualOnly, useNarrowDetail, usePlanner, view, type SortKey } from "./usePlanner";
 
 const {
   plans, best, shown, approach, picked, current, inPlan, fits, usedCoins, npcSoldToday, groups, placed, skipped, outbidCount, checkedPrices, age, pricesAreOld, canUpdate,
@@ -90,7 +90,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
       </div>
       <div class="freshness" :class="{ old: pricesAreOld }" aria-live="polite">
         <span class="label">Prices<HelpTip topic="prices" /></span>
-        <p>{{ clock(market.taken) }}, {{ age }} <button v-if="canUpdate" type="button" class="press main" @click="updatePrices">Update prices</button><b v-else-if="pricesAreOld">No newer prices</b></p>
+        <p>{{ clock(market.taken) }}, {{ age }} <button v-if="canUpdate" type="button" class="press main" @click="updatePrices">Update prices</button><template v-else-if="checks.failed"><b>Can’t check for newer prices</b> <button type="button" class="link" @click="checks.retry">Try again</button></template><b v-else-if="pricesAreOld">No newer prices</b></p>
       </div>
     </header>
 
@@ -99,6 +99,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
         <TabsRoot v-model="view" class="views">
           <div class="tabs">
             <TabsList aria-label="Views"><TabsTrigger value="buy">Buy</TabsTrigger><TabsTrigger value="sell">Sell{{ toSell.length ? ` (${toSell.length})` : "" }}</TabsTrigger><TabsTrigger value="map">Map</TabsTrigger></TabsList>
+            <p class="unofficial">Not affiliated with or endorsed by Hypixel</p>
             <div class="tax" :class="{ raised: market.taxTimes > 1 }">
               <label for="tax">Sale tax<b v-if="market.taxTimes > 1">, {{ market.taxTimes }}× normal</b></label><HelpTip topic="tax" />
               <select id="tax" v-model="flipperLevel"><option v-for="level in [0, 1, 2]" :key="level" :value="level">{{ +(100 * saleTax(level, market.taxTimes)).toFixed(3) }}%, Flipper {{ level }}</option></select>
@@ -212,6 +213,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
       <span>{{ placed.size }} of {{ shown.chosen.length }} placed<b v-if="outbidCount" class="warn">, {{ outbidCount }} outbid</b><template v-if="unestimated">, {{ unestimated }} not in the expected profit</template><HelpTip topic="placed" />
         <button v-if="cleared || placed.size || skipped.size || tripSales.length" type="button" class="link" @click="cleared ? undoNewTrip() : startNewTrip()">{{ cleared ? "Undo new trip" : "Start new trip" }}</button></span>
       <span v-if="toSell.length || tripSales.length">{{ toSell.length }} to sell<b v-if="undercutCount" class="warn">, {{ undercutCount }} undercut</b><template v-if="tripSales.length">, made {{ gain(made) }}</template></span>
+      <span v-if="!market.dates.length" class="warn unsaved">Past prices didn’t load, so nothing can be suggested yet. The page keeps trying.</span>
       <span v-if="saveFailed" class="warn unsaved">Not saved. This browser blocks storage, so a reload loses your orders.</span>
       <span v-if="ordersMissing" class="warn unsaved">Some saved orders may be missing here. Check your orders in game. <button type="button" class="link" @click="forgetMissing">I’ve checked</button></span>
       <span>{{ short(usedCoins) }} of {{ short(trip.coins * 1e6) }} used<b v-if="overspent > 0" class="warn">, {{ short(overspent) }} over</b></span>
@@ -234,7 +236,7 @@ function note(flip: Flip): { text: string; warn?: boolean } {
 }
 body { background: var(--chrome); }
 .desk {
-  display: flex; flex-direction: column; height: calc(100vh - 26px); color: var(--ink); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; height: calc(100vh - var(--above, 0px)); color: var(--ink); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
 
   .label { display: flex; align-items: center; height: 18px; color: var(--soft); font-size: 12px; }
   .warn { color: var(--warn); }
@@ -276,6 +278,7 @@ body { background: var(--chrome); }
   .upper, .lower { min-height: 0; background: var(--page); }
   .views { display: flex; flex-direction: column; height: 100%; }
   .tabs { display: flex; flex-wrap: wrap; align-items: flex-end; padding: 6px 14px 0; border-bottom: 1px solid var(--edge); background: var(--chrome); }
+  .unofficial { margin: 0 0 5px 20px; color: var(--soft); font-size: 12px; }
   .tabs [role=tablist] { display: flex; gap: 2px; }
   .tabs [role=tab] { margin-bottom: -1px; padding: 4px 16px; border: 1px solid transparent; color: var(--soft); }
   .tabs [role=tab][data-state=active] { border-color: var(--edge) var(--edge) var(--page); border-radius: 3px 3px 0 0; background: var(--page); color: var(--ink); }
@@ -367,7 +370,7 @@ body { background: var(--chrome); }
     .rivals { grid-column: 1 / -1; border-top: 1px solid var(--line); border-left: 0 !important; }
   }
   @media (max-width: 900px) {
-    height: auto; min-height: calc(100vh - 26px); font-size: 14px;
+    height: auto; min-height: calc(100vh - var(--above, 0px)); font-size: 14px;
     .toolbar { gap: 8px 10px; padding-inline: 12px; }
     .number-field { flex: 1.5; }
     .number-field.few { flex: 1; }
@@ -409,6 +412,7 @@ body { background: var(--chrome); }
     .order .across { line-height: 1.45; }
     .order .quiet { font-size: 14px; }
     .status { position: sticky; bottom: 0; }
+    .unofficial { order: -1; width: 100%; margin-left: 0; }
     .status .wide { display: none; }
     &.viewing :is(.toolbar, .upper, .status) { display: none !important; }
     &.viewing .lower { display: block; padding-bottom: 60px; }
