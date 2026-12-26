@@ -27,7 +27,8 @@ function readDaily() {
 }
 async function fetchDaily() {
   try {
-    const answer = await ask("daily.json", { cache: "no-cache" });
+    // The nightly build's newest, or else the ones this version of the page came with.
+    const answer = await ask("past", { cache: "no-cache" }).catch(() => ask("daily.json", { cache: "no-cache" }));
     daily = await answer.json();
     dailyRead = Date.now();
   } catch (error) {

@@ -7,7 +7,8 @@
   "preview_urls": false,
   "workers_dev": false,
   "routes": [{ "pattern": "bazaar.milklegend.xyz", "custom_domain": true }],
-  "vars": { "MOST_PER_VISITOR": 20 },
+  "vars": { "MOST_PER_VISITOR": 20, "UPLOADER": "bazaar-web@skyblock-market-analytics.iam.gserviceaccount.com" },
+  "kv_namespaces": [{ "binding": "PAST", "id": "077c7d48152b467792450ed0e532e1f3" }],
   "assets": { "directory": "dist" },
   "durable_objects": { "bindings": [{ "name": "PRICES", "class_name": "Prices" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Prices"] }]

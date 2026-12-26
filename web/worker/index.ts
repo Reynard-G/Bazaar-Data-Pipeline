@@ -1,8 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { checksum, diff } from "../src/delta";
 import { HYPIXEL, taxTimesOf, trim, type Book, type Election, type Feed } from "../src/feed";
+import { past, type PastEnv } from "./past";
 
-interface Env {
+interface Env extends PastEnv {
   PRICES: DurableObjectNamespace<Prices>;
   MOST_PER_VISITOR: number;
 }
@@ -169,8 +170,9 @@ export class Prices extends DurableObject<Env> {
 
 /** Files in dist are served before this runs, without counting toward the daily limit. */
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const { pathname, search, host } = new URL(request.url), origin = request.headers.get("origin");
+    if (pathname === "/past") return past(request, env);
     // Browsers always say which site is connecting, so other sites can't use up the daily limit with their visitors.
     const isOurs = request.headers.get("upgrade") === "websocket" && !!origin && URL.canParse(origin) && new URL(origin).host === host;
     if (!isOurs || pathname !== "/live" || !/^(\?since=\d{13})?$/.test(search)) return new Response("Not found", { status: 404 });

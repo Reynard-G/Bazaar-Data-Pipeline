@@ -9,7 +9,7 @@ import "./testPage";
 
 const example = { ...frozen, fills, taxTimes: 1 } as unknown as Market, { book, daily } = asSent(example);
 const SECOND = 1000, MINUTE = 60 * SECOND, START = book.lastUpdated + 3 * SECOND, SERVER_AHEAD = 7 * MINUTE;
-let up = { live: true, daily: true, hypixel: true }, published = book.lastUpdated, asked: string[] = [], hidden = false, onVisible = () => {};
+let up = { live: true, past: true, daily: true, hypixel: true }, published = book.lastUpdated, asked: string[] = [], hidden = false, onVisible = () => {};
 /** The server's books by when they were published, the ones pages connected with, and whether its changes are spoiled. */
 let books = new Map<number, Book>(), since: number[] = [], isSpoiled = false;
 const bookAt = (time: number): Book => books.get(time) ?? { ...book, lastUpdated: time };
@@ -63,7 +63,7 @@ const count = (name: string) => asked.filter((path) => path === name).length;
 
 beforeEach(() => {
   vi.resetModules();
-  [up, published, asked, hidden] = [{ live: true, daily: true, hypixel: true }, book.lastUpdated, [], false];
+  [up, published, asked, hidden] = [{ live: true, past: true, daily: true, hypixel: true }, book.lastUpdated, [], false];
   [books, since, isSpoiled, Socket.all] = [new Map(), [], false, []];
   // This computer's clock is behind the server's.
   vi.useFakeTimers({ now: START - SERVER_AHEAD });
@@ -74,6 +74,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string) => {
     const name = url.split("/").at(-1)!.replace(".json", "");
     asked.push(name);
+    if (name === "past") return up.past ? Response.json(daily satisfies Daily) : new Response("", { status: 404 });
     if (name === "daily") return up.daily ? Response.json(daily satisfies Daily) : new Response("", { status: 404 });
     if (!up.hypixel) throw new TypeError("Failed to fetch");
     return name === "election" ? Response.json({ mayor: { perks: [{ name: "QUAD TAXES!!!" }] } }) : Response.json({ ...book, lastUpdated: published });
@@ -103,7 +104,7 @@ test("live prices give the same plans as the example they came from", async () =
   const round = (rate: number) => Number(rate.toPrecision(3));
   const rounded = { ...example, flips: example.flips.map((flip) => ({ ...flip, sells: round(flip.sells), buys: round(flip.buys) })) };
   expect(plans(page.quotes.value)).toEqual(plans(rounded));
-  expect([page.status.value, page.age.value, asked.sort()]).toEqual(["ready", "just now", ["daily"]]);
+  expect([page.status.value, page.age.value, asked.sort()]).toEqual(["ready", "just now", ["past"]]);
 });
 
 test("shows each new book as it arrives, over one connection", async () => {
@@ -189,7 +190,7 @@ test("reads Hypixel itself while the server can't answer, but not for long unask
 
 test("keeps the last prices when nothing answers, and can be tried again from the start", async () => {
   const page = await open(), loaded = page.quotes.value;
-  up = { live: false, daily: false, hypixel: false };
+  up = { live: false, past: false, daily: false, hypixel: false };
   connected()[0]!.drop();
   await pass(10 * SECOND);
   expect([page.checks.value.failed, page.quotes.value, page.status.value]).toEqual([true, loaded, "ready"]);
@@ -197,13 +198,19 @@ test("keeps the last prices when nothing answers, and can be tried again from th
   vi.resetModules();
   const fresh = await open();
   expect(fresh.status.value).toBe("failed");
-  up = { live: true, daily: true, hypixel: true };
+  up = { live: true, past: true, daily: true, hypixel: true };
   await Promise.all([fresh.load(fresh.fetchPrices), pass(0)]);
   expect(fresh.status.value).toBe("ready");
 });
 
+test("uses the past prices it came with when the newest can't be read", async () => {
+  up.past = false;
+  const page = await open();
+  expect([asked, page.shown.value.chosen.length > 5]).toEqual([["past", "daily"], true]);
+});
+
 test("without past prices it shows current ones, suggests nothing, and picks them up later", async () => {
-  up.daily = false;
+  up.past = up.daily = false;
   const page = await open();
   expect([page.status.value, page.market.value.dates.length, page.shown.value.chosen.length]).toEqual(["ready", 0, 0]);
   up.daily = true;

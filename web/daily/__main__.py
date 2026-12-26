@@ -1,9 +1,10 @@
 """Writes the page's daily file: names, order limits, past prices and fill estimates.
 
-python -m web.daily <last finished day> <fills.json> <daily.json>
+python -m web.daily <last finished day> <fills.json> <daily.json or the page's /past address>
 """
 
 import datetime
+import gzip
 import json
 import sys
 import urllib.request
@@ -32,10 +33,29 @@ def read_items():
         return json.load(answer)["items"]
 
 
+def identity_token(audience):
+    import google.auth.transport.requests
+    from google.oauth2 import id_token
+
+    return id_token.fetch_id_token(google.auth.transport.requests.Request(), audience)
+
+
+def upload(text, last_day, address):
+    """Signed in as the job's own Google account, so there is no password to store."""
+    headers = {"User-Agent": "flip-planner", "Authorization": f"Bearer {identity_token(address)}"}
+    request = urllib.request.Request(f"{address}?day={last_day}", gzip.compress(text.encode()), headers, method="PUT")
+    with urllib.request.urlopen(request, timeout=60) as answer:
+        print(answer.read().decode())
+
+
 def main(last_day, fills, target):
     last_day = datetime.date.fromisoformat(last_day)
     daily = daily_file(read_noons(last_day), read_items(), json.loads(Path(fills).read_text()), last_day)
-    Path(target).write_text(json.dumps(daily, separators=(",", ":"), ensure_ascii=False))
+    text = json.dumps(daily, separators=(",", ":"), ensure_ascii=False)
+    if target.startswith("https://"):
+        upload(text, last_day, target)
+    else:
+        Path(target).write_text(text)
     print(f"{len(daily['names'])} names, past prices for {len(daily['history'])} items, {daily['dates'][0]} to {daily['dates'][-1]}")
 
 

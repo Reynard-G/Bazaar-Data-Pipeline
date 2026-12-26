@@ -1,7 +1,10 @@
 import datetime
+import gzip
+import io
 
 import pytest
 
+from web.daily import __main__ as command
 from web.daily import build
 from web.daily.build import daily_file
 
@@ -61,3 +64,15 @@ def test_a_day_without_prices_never_replaces_the_last_good_file(monkeypatch):
     monkeypatch.setattr(build, "LEAST_NAMES", 1000)
     with pytest.raises(ValueError, match="last good file"):
         daily_file(noons("COAL", 1, 1.1), [], FILLS, LAST)
+
+
+def test_the_file_is_uploaded_compressed_under_its_day_and_signed_in(monkeypatch, capsys):
+    sent = []
+    monkeypatch.setattr(command, "identity_token", lambda audience: f"token for {audience}")
+    monkeypatch.setattr(command.urllib.request, "urlopen", lambda request, timeout: sent.append(request) or io.BytesIO(b"Saved"))
+    command.upload('{"names":{}}', LAST, "https://planner.test/past")
+    [request] = sent
+    assert (request.method, request.full_url) == ("PUT", "https://planner.test/past?day=2026-12-24")
+    assert request.get_header("Authorization") == "Bearer token for https://planner.test/past"
+    assert gzip.decompress(request.data) == b'{"names":{}}'
+    assert capsys.readouterr().out == "Saved\n"

@@ -41,7 +41,7 @@ const test = base.extend<{ server: Server; opened: Planner }>({
   opened: async ({ page, server }, use) => {
     await page.clock.install({ time: book.lastUpdated + 3000 });
     await page.routeWebSocket(/\/live(\?since=\d{13})?$/, (route) => server.join(route));
-    await page.route("**/daily.json", (route) => route.fulfill({ status: server.dailyStatus, json: daily }));
+    await page.route(/\/(past|daily\.json)$/, (route) => route.fulfill({ status: server.dailyStatus, json: daily }));
     await page.route("https://api.hypixel.net/**", (route) => route.fulfill({ json: route.request().url().endsWith("bazaar") ? { ...book, lastUpdated: server.taken } : { mayor: { perks: [] } }, headers: { "access-control-allow-origin": "*" } }));
     await use(new Planner(page));
   },
